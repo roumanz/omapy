@@ -5,6 +5,7 @@ const SPORTY = { foot: 'OB', sprint: 'Sprint', mtbo: 'MTBO', ski: 'LOB', trail: 
 const CR = [[12.0, 48.5], [18.95, 51.1]];
 const DAVKA = 200; // kolik řádků seznamu se vykreslí najednou
 const MAX_V_POPUPU = 40;
+const OKRAJ = 0.05; // mapa s menším překryvem zasahuje do embarga jen okrajem
 
 // Soubory archivu: [název, od roku, do roku]. Stejné dělení je v aktualizace.php.
 const SOUBORY_ARCHIVU = [
@@ -97,12 +98,15 @@ let zaznamy = [];
 let zobrazena = [];
 let vykresleno = 0;
 let vybrane = null;
+let detail = null; // otevřené embargo: { embargo, uvnitr, okrajem, vybranaMapa }
 let mapa = null;
 let mapaHotova = false;
 let popup = null;
 let poradiNacitani = 0;
 
-const sport = (z) => rezim.sport(z);
+// Embarga a mapy se v detailu embarga míchají, druh záznamu se proto pozná podle něj samotného.
+const druh = (z) => ('rok' in z ? REZIMY.archiv : REZIMY.embarga);
+const sport = (z) => druh(z).sport(z);
 
 /* ---------- Data ---------- */
 
@@ -132,6 +136,72 @@ function stahni(soubor, klic) {
     stazene.set(soubor, slib);
   }
   return stazene.get(soubor);
+}
+
+/* ---------- Překryv obrysů ---------- */
+
+function bodUvnitr([x, y], obrys) {
+  let uvnitr = false;
+  for (let i = 0, j = obrys.length - 1; i < obrys.length; j = i++) {
+    const [x1, y1] = obrys[i];
+    const [x2, y2] = obrys[j];
+    if ((y1 > y) !== (y2 > y) && x < ((x2 - x1) * (y - y1)) / (y2 - y1) + x1) uvnitr = !uvnitr;
+  }
+  return uvnitr;
+}
+
+function useckySeKrizi(a, b, c, d) {
+  const strana = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  return strana(a, b, c) * strana(a, b, d) < 0 && strana(c, d, a) * strana(c, d, b) < 0;
+}
+
+function prekryvajiSe(a, b) {
+  if (!a.meze || !b.meze) return false;
+  const [[az, aj], [av, as]] = a.meze;
+  const [[bz, bj], [bv, bs]] = b.meze;
+  if (az > bv || bz > av || aj > bs || bj > as) return false;
+  if (bodUvnitr(a.obrys[0], b.obrys) || bodUvnitr(b.obrys[0], a.obrys)) return true;
+  for (let i = 1; i < a.obrys.length; i++) {
+    for (let j = 1; j < b.obrys.length; j++) {
+      if (useckySeKrizi(a.obrys[i - 1], a.obrys[i], b.obrys[j - 1], b.obrys[j])) return true;
+    }
+  }
+  return false;
+}
+
+function plocha(obrys) {
+  let s = 0;
+  for (let i = 1; i < obrys.length; i++) {
+    // Souřadnice vztažené k prvnímu bodu, jinak by se u malých ploch ztratila přesnost.
+    const [x0, y0] = obrys[0];
+    s += (obrys[i - 1][0] - x0) * (obrys[i][1] - y0) - (obrys[i][0] - x0) * (obrys[i - 1][1] - y0);
+  }
+  return Math.abs(s) / 2;
+}
+
+/** Společná plocha jako podíl menšího z obou obrysů, odhadnutá mřížkou bodů. */
+function podilPrekryvu(a, b) {
+  const N = 40;
+  const [z, j] = [0, 1].map((i) => Math.max(a.meze[0][i], b.meze[0][i]));
+  const [v, s] = [0, 1].map((i) => Math.min(a.meze[1][i], b.meze[1][i]));
+  let uvnitr = 0;
+  for (let i = 0; i < N; i++) {
+    for (let k = 0; k < N; k++) {
+      const bod = [z + ((v - z) * (i + 0.5)) / N, j + ((s - j) * (k + 0.5)) / N];
+      if (bodUvnitr(bod, a.obrys) && bodUvnitr(bod, b.obrys)) uvnitr++;
+    }
+  }
+  const mensi = Math.min(plocha(a.obrys), plocha(b.obrys));
+  return mensi ? ((uvnitr / (N * N)) * (v - z) * (s - j)) / mensi : 0;
+}
+
+/** Mapy z archivu, které se s embargem překrývají: { uvnitr, okrajem }. */
+async function mapyVProstoru(embargo) {
+  const casti = await Promise.all(SOUBORY_ARCHIVU.map(([nazev]) => stahni(`archiv-${nazev}`, REZIMY.archiv.klic)));
+  const mapy = casti.flatMap((c) => c.zaznamy.filter((m) => prekryvajiSe(embargo, m)))
+    .sort((a, b) => b.rok - a.rok || porovnej(a.nazev, b.nazev));
+  const uvnitr = mapy.filter((m) => podilPrekryvu(embargo, m) >= OKRAJ);
+  return { uvnitr, okrajem: mapy.filter((m) => !uvnitr.includes(m)) };
 }
 
 /** Načte soubory potřebné pro zvolené období a překreslí stránku. */
@@ -207,6 +277,7 @@ function filtruj() {
   const sp = $('f-sport').value;
   const text = bezDiakritiky($('f-text').value.trim());
 
+  zavriDetail();
   zobrazena = zaznamy.filter((z) =>
     rezim.odpovidaObdobi(z, obdobi) &&
     (!klub || z.klub === klub) &&
@@ -253,9 +324,9 @@ function vykresliHlavicku() {
 function radek(z) {
   const tr = prvek('tr');
   tr.dataset.id = z.id;
-  tr.classList.toggle('stary', rezim.typ(z) === 'stare');
+  tr.classList.toggle('stary', druh(z).typ(z) === 'stare');
   tr.classList.toggle('vybrany', z.id === vybrane);
-  rezim.sloupce.forEach((s) => {
+  druh(z).sloupce.forEach((s) => {
     const td = prvek('td');
     if (s.klic === 'nazev') {
       td.append(prvek('button', z.nazev, { type: 'button' }));
@@ -297,18 +368,83 @@ function oznacRadek(posunout) {
 }
 
 function zrusVyber() {
+  zavriDetail();
   vybrane = null;
   if (popup) popup.remove();
 }
 
+/* ---------- Detail embarga s mapami z archivu ---------- */
+
+function zavriDetail() {
+  if (!detail) return;
+  detail = null;
+  $('detail').hidden = true;
+  $('prehled').hidden = false;
+  if (popup) popup.remove();
+  vykresliPrekryv();
+  oznacRadek(true);
+}
+
+async function otevriDetail(embargo) {
+  if (detail && detail.embargo === embargo) return;
+  const tento = { embargo, uvnitr: [], okrajem: [], vybranaMapa: null };
+  detail = tento;
+  $('prehled').hidden = true;
+  $('detail').hidden = false;
+  $('detail').scrollTop = 0;
+  $('d-nazev').textContent = embargo.nazev;
+  $('d-popis').replaceChildren(
+    prvek('div', `Embargo do: ${datum(embargo.do)}`),
+    prvek('div', [embargo.klub && `Klub: ${embargo.klub}`, `Sport: ${sport(embargo)}`].filter(Boolean).join(', ')),
+    odkaz('Záznam na portálu ČSOS', odkazPortal(embargo)),
+  );
+  $('d-seznam').replaceChildren();
+  $('d-tabulka').hidden = true;
+  vykresliPrekryv();
+  if (!embargo.meze) {
+    $('d-pocet').textContent = 'Embargo nemá na portálu obrys, mapy k němu proto nejde najít.';
+    return;
+  }
+  $('d-pocet').textContent = 'Hledám mapy v archivu…';
+  try {
+    Object.assign(tento, await mapyVProstoru(embargo));
+  } catch (chyba) {
+    console.error(chyba);
+    if (detail === tento) $('d-pocet').textContent = 'Archiv map se nepodařilo načíst. Zkuste embargo otevřít znovu.';
+    return;
+  }
+  if (detail !== tento) return; // mezitím uživatel otevřel jiné embargo
+  const n = tento.uvnitr.length;
+  $('d-pocet').textContent = n ? `V tomto prostoru: ${REZIMY.archiv.pocet(n)}` : 'V tomto prostoru archiv žádnou mapu nemá.';
+  $('d-tabulka').hidden = n + tento.okrajem.length === 0;
+  $('d-seznam').replaceChildren(...tento.uvnitr.map(radek));
+  if (tento.okrajem.length) {
+    const nadpis = prvek('tr', undefined, { className: 'skupina' });
+    nadpis.append(prvek('th', `Zasahují jen okrajem: ${REZIMY.archiv.pocet(tento.okrajem.length)}`, { colSpan: 4 }));
+    $('d-seznam').append(nadpis, ...tento.okrajem.map(radek));
+  }
+  vykresliPrekryv();
+}
+
+function vyberMapuVDetailu(id) {
+  const m = [...detail.uvnitr, ...detail.okrajem].find((x) => x.id === id);
+  detail.vybranaMapa = id;
+  [...$('d-seznam').children].forEach((r) => r.classList.toggle('vybrany', Number(r.dataset.id) === id));
+  if (!mapaHotova) return;
+  prepni(true);
+  vykresliPrekryv();
+  mapa.fitBounds(m.meze, { padding: 70, maxZoom: 14, duration: 700 });
+  ukazPopup([(m.meze[0][0] + m.meze[1][0]) / 2, m.meze[1][1]], [m]);
+}
+
 /* ---------- Mapa ---------- */
 
-function geojson(typ) {
+function geojson(seznam, typ) {
   return {
     type: 'FeatureCollection',
-    features: zobrazena.filter((z) => z.meze).map((z) => ({
+    features: seznam.filter((z) => z.meze).map((z) => ({
       type: 'Feature',
-      properties: { id: z.id, typ: rezim.typ(z) },
+      properties: { id: z.id, typ: druh(z).typ(z) },
       geometry: typ === 'bod'
         ? { type: 'Point', coordinates: [(z.meze[0][0] + z.meze[1][0]) / 2, (z.meze[0][1] + z.meze[1][1]) / 2] }
         : { type: 'Polygon', coordinates: [z.obrys] },
@@ -322,28 +458,48 @@ function vykresliMapu() {
   mapa.setPaintProperty('vypln', 'fill-opacity', vypln);
   mapa.setPaintProperty('tecky', 'circle-radius', tecka);
   mapa.setPaintProperty('tecky', 'circle-stroke-width', okraj);
-  mapa.getSource('plochy').setData(geojson('plocha'));
-  mapa.getSource('body').setData(geojson('bod'));
+  mapa.getSource('plochy').setData(geojson(zobrazena, 'plocha'));
+  mapa.getSource('body').setData(geojson(zobrazena, 'bod'));
+  zvyrazni();
+}
+
+/** Obrysy archivních map pod otevřeným embargem. */
+function vykresliPrekryv() {
+  if (!mapaHotova) return;
+  // Mapy zasahující jen okrajem se kreslí, až když si je uživatel vybere v seznamu.
+  const vybrana = detail?.okrajem.filter((m) => m.id === detail.vybranaMapa) ?? [];
+  mapa.getSource('prekryv').setData(geojson(detail ? [...detail.uvnitr, ...vybrana] : [], 'plocha'));
   zvyrazni();
 }
 
 function zvyrazni() {
   if (!mapaHotova) return;
   mapa.setFilter('vyber', ['==', ['get', 'id'], vybrane ?? -1]);
+  mapa.setFilter('prekryv-vyber', ['==', ['get', 'id'], detail?.vybranaMapa ?? -1]);
 }
 
 function obsahPopupu(seznam) {
   const obal = prvek('div');
-  if (seznam.length > 1) obal.append(prvek('div', `Na tomto místě: ${rezim.pocet(seznam.length)}`, { className: 'popup-pocet' }));
+  if (seznam.length > 1) {
+    const pocty = Object.values(REZIMY).map((r) => [r, seznam.filter((z) => druh(z) === r).length])
+      .filter(([, n]) => n).map(([r, n]) => r.pocet(n));
+    obal.append(prvek('div', `Na tomto místě: ${pocty.join(', ')}`, { className: 'popup-pocet' }));
+  }
   seznam.slice(0, MAX_V_POPUPU).forEach((z) => {
     const p = prvek('div', undefined, { className: 'popup-polozka' });
     p.append(prvek('strong', z.nazev));
-    rezim.popis(z).forEach((t) => p.append(prvek('div', t)));
+    druh(z).popis(z).forEach((t) => p.append(prvek('div', t)));
     p.append(prvek('div', [z.klub && `Klub: ${z.klub}`, `Sport: ${sport(z)}`].filter(Boolean).join(', ')));
     const odkazy = prvek('div', undefined, { className: 'popup-odkazy' });
     if (z.nahled) odkazy.append(odkaz('Náhled mapy', odkazNahled(z)));
     odkazy.append(odkaz('Záznam na portálu ČSOS', odkazPortal(z)));
     p.append(odkazy);
+    if (detail && z === detail.embargo) {
+      // Na mobilu mapa zakrývá seznam, tlačítko k němu vrátí. Na počítači ho skrývá styl.
+      const b = prvek('button', 'Mapy v tomto prostoru', { type: 'button', className: 'jen-mobil' });
+      b.addEventListener('click', () => prepni(false));
+      p.append(b);
+    }
     obal.append(p);
   });
   if (seznam.length > MAX_V_POPUPU) {
@@ -364,6 +520,7 @@ function vyberZeSeznamu(id) {
   oznacRadek(false);
   zvyrazni();
   if (popup) popup.remove();
+  if (jmenoRezimu === 'embarga') otevriDetail(z);
   if (!mapaHotova || !z.meze) return;
   prepni(true);
   mapa.fitBounds(z.meze, { padding: 70, maxZoom: 14, duration: 700 });
@@ -407,12 +564,16 @@ function pripravMapu() {
     const prazdne = { type: 'FeatureCollection', features: [] };
     mapa.addSource('plochy', { type: 'geojson', data: prazdne });
     mapa.addSource('body', { type: 'geojson', data: prazdne });
+    mapa.addSource('prekryv', { type: 'geojson', data: prazdne });
+    mapa.addLayer({ id: 'prekryv-vypln', type: 'fill', source: 'prekryv', paint: { 'fill-color': barva, 'fill-opacity': 0.04 } });
+    mapa.addLayer({ id: 'prekryv-obrys', type: 'line', source: 'prekryv', paint: { 'line-color': barva, 'line-width': 1.2 } });
     mapa.addLayer({ id: 'vypln', type: 'fill', source: 'plochy', paint: { 'fill-color': barva } });
     mapa.addLayer({
       id: 'obrys', type: 'line', source: 'plochy',
       paint: { 'line-color': barva, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.7, 12, 2] },
     });
     mapa.addLayer({ id: 'vyber', type: 'line', source: 'plochy', filter: ['==', ['get', 'id'], -1], paint: { 'line-color': '#1b5fae', 'line-width': 4 } });
+    mapa.addLayer({ id: 'prekryv-vyber', type: 'line', source: 'prekryv', filter: ['==', ['get', 'id'], -1], paint: { 'line-color': barva, 'line-width': 4 } });
     // Při pohledu na celou republiku jsou plochy příliš malé, proto je doplní body.
     mapa.addLayer({
       id: 'tecky', type: 'circle', source: 'body', maxzoom: 10,
@@ -422,16 +583,19 @@ function pripravMapu() {
     vykresliMapu();
   });
 
-  const klikaci = ['vypln', 'tecky'];
+  const klikaci = ['vypln', 'tecky', 'prekryv-vypln'];
   mapa.on('click', (ev) => {
     if (!mapaHotova) return;
     const ids = new Set(mapa.queryRenderedFeatures(ev.point, { layers: klikaci }).map((f) => f.properties.id));
     const nalezena = zobrazena.filter((z) => ids.has(z.id));
-    if (!nalezena.length) return;
-    vybrane = nalezena[0].id;
-    zvyrazni();
-    oznacRadek(true);
-    ukazPopup(ev.lngLat, nalezena);
+    if (nalezena.length && !(detail && nalezena.includes(detail.embargo))) {
+      vybrane = nalezena[0].id;
+      zvyrazni();
+      oznacRadek(true);
+      if (jmenoRezimu === 'embarga') otevriDetail(nalezena[0]);
+    }
+    const mapyZde = detail ? [...detail.uvnitr, ...detail.okrajem].filter((m) => ids.has(m.id)) : [];
+    if (nalezena.length || mapyZde.length) ukazPopup(ev.lngLat, [...nalezena, ...mapyZde]);
   });
   klikaci.forEach((v) => {
     mapa.on('mouseenter', v, () => { mapa.getCanvas().style.cursor = 'pointer'; });
@@ -504,6 +668,11 @@ function ovladani() {
   $('seznam').addEventListener('click', (ev) => {
     const tr = ev.target.closest('tr');
     if (tr && !ev.target.closest('a')) vyberZeSeznamu(Number(tr.dataset.id));
+  });
+  $('zpet').addEventListener('click', zavriDetail);
+  $('d-seznam').addEventListener('click', (ev) => {
+    const tr = ev.target.closest('tr');
+    if (tr?.dataset.id && !ev.target.closest('a')) vyberMapuVDetailu(Number(tr.dataset.id));
   });
   document.querySelector('.tabulka').addEventListener('scroll', (ev) => {
     const t = ev.currentTarget;

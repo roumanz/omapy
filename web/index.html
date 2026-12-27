@@ -34,16 +34,28 @@
 
   <main>
     <section id="panel" aria-label="Seznam">
-      <div class="lista">
-        <strong id="pocet" aria-live="polite">Načítám…</strong>
-        <button id="csv" type="button">Stáhnout CSV</button>
+      <div id="prehled">
+        <div class="lista">
+          <strong id="pocet" aria-live="polite">Načítám…</strong>
+          <button id="csv" type="button">Stáhnout CSV</button>
+        </div>
+        <div class="tabulka">
+          <table>
+            <thead><tr id="hlavicka"></tr></thead>
+            <tbody id="seznam"></tbody>
+          </table>
+          <p id="prazdno" hidden>Filtrům nic neodpovídá.</p>
+        </div>
       </div>
-      <div class="tabulka">
-        <table>
-          <thead><tr id="hlavicka"></tr></thead>
-          <tbody id="seznam"></tbody>
+      <div id="detail" hidden>
+        <button id="zpet" type="button">← Zpět na seznam embarg</button>
+        <h2 id="d-nazev"></h2>
+        <div id="d-popis"></div>
+        <h3 id="d-pocet" aria-live="polite"></h3>
+        <table id="d-tabulka">
+          <thead><tr><th><span>Rok</span></th><th><span>Mapa</span></th><th><span>Klub</span></th><th><span>Náhled</span></th></tr></thead>
+          <tbody id="d-seznam"></tbody>
         </table>
-        <p id="prazdno" hidden>Filtrům nic neodpovídá.</p>
       </div>
       <footer>
         <span id="stari"></span>

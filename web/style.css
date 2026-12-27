@@ -41,7 +41,7 @@ nav a[aria-current] { color: var(--text); border-bottom-color: var(--akcent); }
 #filtry label { display: grid; gap: 2px; font-size: 13px; color: var(--tlumeny); }
 #filtry .siroky { flex: 1; max-width: 280px; }
 
-select, input, .lista button, #prepinac {
+select, input, .lista button, #prepinac, #zpet, .jen-mobil {
   font: inherit;
   font-size: 15px;
   color: var(--text);
@@ -61,7 +61,14 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(360p
 
 #panel { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--linka); }
 .lista { display: flex; justify-content: space-between; align-items: center; padding: 8px 16px; }
+#prehled { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .tabulka { flex: 1; overflow: auto; }
+
+#detail { flex: 1; min-height: 0; overflow: auto; }
+#detail > :not(table) { margin: 0 16px; }
+#detail #zpet { margin: 10px 16px 12px; }
+#detail h2 { font-size: 20px; line-height: 1.3; }
+#detail h3 { margin-top: 16px; margin-bottom: 4px; font-size: 15px; }
 
 table { width: 100%; border-collapse: collapse; }
 th { position: sticky; top: 0; background: #fff; padding: 0; text-align: left; box-shadow: inset 0 -1px var(--linka); }
@@ -69,7 +76,10 @@ th button, th span { display: block; width: 100%; padding: 8px; border: 0; backg
 th[aria-sort="ascending"] button::after { content: " ↑"; }
 th[aria-sort="descending"] button::after { content: " ↓"; }
 td { padding: 9px 8px; border-bottom: 1px solid var(--linka); vertical-align: top; }
-th:first-child button, td:first-child { padding-left: 16px; }
+.skupina { cursor: default; }
+#d-seznam .skupina th { position: static; padding: 18px 16px 6px; font-size: 13px; font-weight: 600; color: var(--tlumeny); }
+#d-seznam .skupina:hover { background: none; }
+th:first-child button, th:first-child span, td:first-child { padding-left: 16px; }
 td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
 tbody tr { cursor: pointer; }
 tbody tr:hover { background: var(--plocha); }
@@ -83,6 +93,7 @@ a { color: #1b5fae; }
 
 #mapa { position: relative; min-height: 0; }
 #podklad { position: absolute; z-index: 2; top: 10px; left: 10px; font-size: 0; }
+.jen-mobil { display: none; margin-top: 8px; }
 .popup-pocet { margin-bottom: 8px; color: var(--tlumeny); }
 .popup-odkazy { display: flex; flex-wrap: wrap; gap: 0 14px; }
 .popup-polozka + .popup-polozka { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--linka); }
@@ -92,7 +103,7 @@ a { color: #1b5fae; }
   header { gap: 8px; padding: 10px 12px; }
   nav { flex: 1; gap: 14px; }
   nav a { font-size: 17px; }
-  #prepinac { display: block; }
+  #prepinac, .jen-mobil { display: block; }
   #filtry { order: 3; flex-basis: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   #filtry label { min-width: 0; }
   #filtry .siroky { max-width: none; }

@@ -8,6 +8,7 @@ Embargované prostory a archiv map pro orientační sporty v Česku na mapě i v
 
 - embarga: aktuální i starší, s datem, do kdy platí
 - archiv map ČSOS: obrysy, rok, měřítko a odkaz na náhled mapy na portálu
+- u každého embarga seznam archivních map, které v jeho prostoru leží
 - mapa a seznam vedle sebe, na mobilu s přepínáním
 - kliknutí do mapy vypíše všechny mapy na daném místě
 - filtr podle období, klubu, sportu a názvu
