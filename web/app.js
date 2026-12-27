@@ -1,6 +1,9 @@
 'use strict';
 
 const PORTAL = 'https://mapy.ceskyorientak.cz';
+const ORIS = 'https://oris.ceskyorientak.cz';
+const SPORT_ORIS = { foot: 1, sprint: 1, ski: 2, mtbo: 3, trail: 4 };
+const JINY_TERMIN = 14; // o kolik dní se smí lišit závod v ORISu, který nemá přesně datum embarga
 const SPORTY = { foot: 'OB', sprint: 'Sprint', mtbo: 'MTBO', ski: 'LOB', trail: 'Trail', extreme: 'Extrémní', indoor: 'Indoor', other: 'Jiný' };
 const CR = [[12.0, 48.5], [18.95, 51.1]];
 const DAVKA = 200; // kolik řádků seznamu se vykreslí najednou
@@ -129,7 +132,7 @@ function stahni(soubor, klic) {
     const slib = fetch(`data/${soubor}.json`, { cache: 'no-cache' }).then(async (r) => {
       if (!r.ok) throw new Error(`${soubor}: HTTP ${r.status}`);
       const data = await r.json();
-      data[klic].forEach(doplnGeometrii);
+      if (klic !== 'zavody') data[klic].forEach(doplnGeometrii);
       return { kdy: new Date(data.aktualizovano), zaznamy: data[klic] };
     });
     slib.catch(() => stazene.delete(soubor)); // příště to zkusit znovu
@@ -202,6 +205,59 @@ async function mapyVProstoru(embargo) {
     .sort((a, b) => b.rok - a.rok || porovnej(a.nazev, b.nazev));
   const uvnitr = mapy.filter((m) => podilPrekryvu(embargo, m) >= OKRAJ);
   return { uvnitr, okrajem: mapy.filter((m) => !uvnitr.includes(m)) };
+}
+
+/* ---------- Závody z ORISu ---------- */
+
+const slova = (s) => bezDiakritiky(s).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/** Jaká část slov z názvu embarga je i v názvu závodu. */
+function shodaNazvu(embargo, zavod) {
+  const hledana = slova(embargo.nazev);
+  const nalezena = new Set(slova(zavod.nazev));
+  return hledana.length ? hledana.filter((s) => nalezena.has(s)).length / hledana.length : 0;
+}
+
+/** Závody ke zvolenému embargu: { zavody, presne }. ORIS a portál nemají společné číslo závodu. */
+async function najdiZavody(embargo) {
+  if (!embargo.do || !embargo.klub) return { zavody: [], presne: true };
+  const { zaznamy: rok } = await stahni(`zavody-${embargo.do.slice(0, 4)}`, 'zavody');
+  const kandidati = rok.filter((z) => z.kluby.includes(embargo.klub) &&
+    (!SPORT_ORIS[embargo.sport] || z.sport === SPORT_ORIS[embargo.sport]));
+  const nejlepsi = (seznam) => {
+    const max = Math.max(...seznam.map((z) => shodaNazvu(embargo, z)));
+    return seznam.filter((z) => shodaNazvu(embargo, z) === max);
+  };
+
+  const presne = kandidati.filter((z) => z.datum === embargo.do);
+  if (presne.length) return { zavody: nejlepsi(presne), presne: true };
+
+  const odstup = (z) => Math.abs(new Date(z.datum) - new Date(embargo.do)) / 864e5;
+  const blizke = kandidati.filter((z) => odstup(z) <= JINY_TERMIN && shodaNazvu(embargo, z) >= 0.5);
+  return { zavody: blizke.length ? nejlepsi(blizke) : [], presne: false };
+}
+
+async function vypisZavody(tento) {
+  const cil = $('d-zavod');
+  cil.textContent = 'Hledám závod v ORISu…';
+  let text;
+  let zavody = [];
+  try {
+    const nalez = await najdiZavody(tento.embargo);
+    zavody = nalez.zavody;
+    if (!zavody.length) text = 'V ORISu se odpovídající závod nenašel.';
+    else if (nalez.presne) text = zavody.length > 1 ? 'Závody v ORISu:' : 'Závod v ORISu:';
+    else text = zavody.length > 1 ? 'V ORISu jsou podobné závody v jiném termínu:' : 'V ORISu je podobný závod v jiném termínu:';
+  } catch (chyba) {
+    console.error(chyba);
+    text = 'Závody z ORISu se nepodařilo načíst.';
+  }
+  if (detail !== tento) return; // mezitím uživatel otevřel jiné embargo
+  cil.replaceChildren(prvek('div', text), ...zavody.map((z) => {
+    const p = prvek('div');
+    p.append(odkaz(z.nazev, `${ORIS}/Zavod?id=${z.id}`), ` (${datum(z.datum)}${z.zruseno ? ', zrušeno' : ''})`);
+    return p;
+  }));
 }
 
 /** Načte soubory potřebné pro zvolené období a překreslí stránku. */
@@ -398,6 +454,7 @@ async function otevriDetail(embargo) {
     prvek('div', [embargo.klub && `Klub: ${embargo.klub}`, `Sport: ${sport(embargo)}`].filter(Boolean).join(', ')),
     odkaz('Záznam na portálu ČSOS', odkazPortal(embargo)),
   );
+  vypisZavody(tento);
   $('d-seznam').replaceChildren();
   $('d-tabulka').hidden = true;
   vykresliPrekryv();
@@ -533,10 +590,31 @@ function prepni(naMapu) {
   if (mapa) mapa.resize();
 }
 
+/** Podklad Mapy.com je k dispozici, jen když je v nastaveni.js klíč. */
+function podkladMapyCom() {
+  const klic = window.MAPY_COM_KLIC;
+  if (!klic) return null;
+  $('f-podklad').append(moznost('mapycom', 'Turistická (Mapy.com)'));
+  const dlazdice = window.devicePixelRatio > 1 ? '256@2x' : '256';
+  return `https://api.mapy.com/v1/maptiles/outdoor/${dlazdice}/{z}/{x}/{y}?lang=cs&apikey=${encodeURIComponent(klic)}`;
+}
+
 function pripravMapu() {
   const cuzk = (sluzba) => `https://ags.cuzk.gov.cz/arcgis1/rest/services/${sluzba}/MapServer/tile/{z}/{y}/{x}`;
   const zdrojCuzk = '© <a href="https://cuzk.gov.cz/">ČÚZK</a>';
   const rastr = (url, maxzoom, attribution) => ({ type: 'raster', tiles: [url], tileSize: 256, maxzoom, attribution });
+
+  const zdroje = {
+    ztm: rastr(cuzk('ZTM_WM'), 17, zdrojCuzk),
+    orto: rastr(cuzk('ORTOFOTO_WM'), 18, zdrojCuzk),
+    osm: rastr('https://tile.openstreetmap.org/{z}/{x}/{y}.png', 19, '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'),
+  };
+  const mapyCom = podkladMapyCom();
+  if (mapyCom) zdroje.mapycom = rastr(mapyCom, 18, '<a href="https://api.mapy.com/copyright">© Seznam.cz a.s. a další</a>');
+  const podklady = Object.keys(zdroje);
+  // Podmínky Mapy.com vyžadují nad mapou viditelné logo.
+  const ukazLogo = () => { $('logo-mapy').hidden = $('f-podklad').value !== 'mapycom'; };
+  ukazLogo();
 
   mapa = new maplibregl.Map({
     container: 'mapa',
@@ -545,12 +623,8 @@ function pripravMapu() {
     pitchWithRotate: false,
     style: {
       version: 8,
-      sources: {
-        ztm: rastr(cuzk('ZTM_WM'), 17, zdrojCuzk),
-        orto: rastr(cuzk('ORTOFOTO_WM'), 18, zdrojCuzk),
-        osm: rastr('https://tile.openstreetmap.org/{z}/{x}/{y}.png', 19, '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'),
-      },
-      layers: ['ztm', 'orto', 'osm'].map((id) => ({
+      sources: zdroje,
+      layers: podklady.map((id) => ({
         id, type: 'raster', source: id, layout: { visibility: id === $('f-podklad').value ? 'visible' : 'none' },
       })),
     },
@@ -603,8 +677,9 @@ function pripravMapu() {
   });
 
   $('f-podklad').addEventListener('change', (ev) => {
-    ['ztm', 'orto', 'osm'].forEach((id) =>
+    podklady.forEach((id) =>
       mapa.setLayoutProperty(id, 'visibility', id === ev.target.value ? 'visible' : 'none'));
+    ukazLogo();
   });
 }
 
@@ -670,6 +745,10 @@ function ovladani() {
     if (tr && !ev.target.closest('a')) vyberZeSeznamu(Number(tr.dataset.id));
   });
   $('zpet').addEventListener('click', zavriDetail);
+  $('b-novinky').addEventListener('click', () => $('novinky').showModal());
+  $('novinky').addEventListener('click', (ev) => {
+    if (ev.target === ev.currentTarget) ev.currentTarget.close(); // klik mimo okno
+  });
   $('d-seznam').addEventListener('click', (ev) => {
     const tr = ev.target.closest('tr');
     if (tr?.dataset.id && !ev.target.closest('a')) vyberMapuVDetailu(Number(tr.dataset.id));

@@ -6,7 +6,7 @@
   <title>Embarga a archiv map pro orientační běh</title>
   <meta name="description" content="Embargované prostory a archiv map pro orientační sporty v Česku na mapě i v seznamu.">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
   <header>
@@ -51,6 +51,7 @@
         <button id="zpet" type="button">← Zpět na seznam embarg</button>
         <h2 id="d-nazev"></h2>
         <div id="d-popis"></div>
+        <div id="d-zavod" aria-live="polite"></div>
         <h3 id="d-pocet" aria-live="polite"></h3>
         <table id="d-tabulka">
           <thead><tr><th><span>Rok</span></th><th><span>Mapa</span></th><th><span>Klub</span></th><th><span>Náhled</span></th></tr></thead>
@@ -60,9 +61,11 @@
       <footer>
         <span id="stari"></span>
         Závazné jsou údaje na <a href="https://mapy.ceskyorientak.cz/" target="_blank" rel="noopener">mapovém portálu ČSOS</a>.
+        <button id="b-novinky" type="button">Co je nového</button>
       </footer>
     </section>
     <section id="mapa" aria-label="Mapa">
+      <a id="logo-mapy" href="https://mapy.com/" target="_blank" rel="noopener" hidden><img src="https://api.mapy.com/img/api/logo.svg" alt="Mapy.com" height="30" loading="lazy"></a>
       <label id="podklad">Podklad
         <select id="f-podklad">
           <option value="ztm">Topografická</option>
@@ -73,7 +76,20 @@
     </section>
   </main>
 
+  <dialog id="novinky" aria-labelledby="n-nadpis">
+    <form method="dialog"><button>Zavřít</button></form>
+    <h2 id="n-nadpis">Co je nového</h2>
+    <h3>27. 12. 2026</h3>
+    <ul>
+      <li>U embarga je odkaz na závod v ORISu. Když má závod v ORISu jiný termín, stránka na to upozorní.</li>
+      <li>U embarga se ukážou mapy z archivu, které v jeho prostoru leží.</li>
+      <li>Přibyl archiv map ČSOS s obrysy, filtry a odkazy na náhledy.</li>
+      <li>První verze: embarga na mapě i v seznamu, filtry a export do CSV.</li>
+    </ul>
+  </dialog>
+
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="app.js?v=2"></script>
+  <script src="nastaveni.js"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

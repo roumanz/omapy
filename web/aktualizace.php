@@ -2,7 +2,8 @@
 /**
  * Stáhne data z mapového portálu ČSOS do složky data:
  *   - embarga.json při každém spuštění,
- *   - archiv-RRRR.json po obdobích, při každém spuštění nejvýš jedno zastaralé.
+ *   - archiv-RRRR.json po obdobích, při každém spuštění nejvýš jedno zastaralé,
+ *   - zavody-RRRR.json: závody z ORISu pro roky, ve kterých jsou embarga.
  * Spouští ho CRON (stačí jednou za 12 hodin), lze ho otevřít i v prohlížeči.
  *
  * Když se stažení nepovede, zůstanou na webu poslední platná data.
@@ -10,11 +11,15 @@
 declare(strict_types=1);
 
 const ZDROJ = 'https://mapy.ceskyorientak.cz/api/select';
+const ORIS = 'https://oris.ceskyorientak.cz/API/';
+// Úrovně závodů, na které se vyhlašují embarga (MČR, žebříčky A a B, poháry, vícedenní...). Bez filtru ORIS odpovídá desítky sekund.
+const UROVNE = '1,2,3,7,8,9,10,12,14,16,17';
 const SLOZKA = __DIR__ . '/data';
 const ZAMEK = SLOZKA . '/aktualizace.lock';
 const MIN_ROZESTUP = 1800; // s; brání tomu, aby cizí návštěvy skriptu zatěžovaly portál
 const STARI_ARCHIVU = 3 * 86400; // s; mladší období se znovu nestahuje
-const CASOVY_LIMIT = 15; // s; po něm už se nezačíná stahovat další období
+const STARI_ZAVODU = 6 * 3600; // s; mladší rok se znovu nestahuje
+const CASOVY_LIMIT = 15; // s; po něm už se nezačíná stahovat další soubor
 
 // Stavy map, které portál sám ukazuje veřejnosti.
 const VEREJNE = "state IN ('archived', 'saved_without_filing', 'approved', 'completed', 'finalized', 'final_change_requested')";
@@ -41,15 +46,9 @@ function konec(int $kod, string $zprava): void
     exit;
 }
 
-function stahni(array $sloupce, string $podminka): array
+function stahniJson(string $adresa): array
 {
-    $dotaz = [];
-    foreach ($sloupce as $s) {
-        $dotaz[] = 'select%5B%5D=' . rawurlencode($s);
-    }
-    $dotaz[] = 'where=' . rawurlencode($podminka);
-
-    $ch = curl_init(ZDROJ . '?' . implode('&', $dotaz));
+    $ch = curl_init($adresa);
     curl_setopt_array($ch, [
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_FOLLOWLOCATION => true,
@@ -64,10 +63,25 @@ function stahni(array $sloupce, string $podminka): array
     $chyba = curl_error($ch);
 
     if ($telo === false || $kod !== 200) {
-        throw new RuntimeException("Portál neodpověděl správně (HTTP $kod) $chyba");
+        throw new RuntimeException("Zdroj neodpověděl správně (HTTP $kod) $chyba");
     }
     $json = json_decode($telo, true);
-    if (!is_array($json) || ($json['status'] ?? '') !== 'success' || !is_array($json['data'] ?? null)) {
+    if (!is_array($json)) {
+        throw new RuntimeException('Zdroj nevrátil platný JSON.');
+    }
+    return $json;
+}
+
+function stahni(array $sloupce, string $podminka): array
+{
+    $dotaz = [];
+    foreach ($sloupce as $s) {
+        $dotaz[] = 'select%5B%5D=' . rawurlencode($s);
+    }
+    $dotaz[] = 'where=' . rawurlencode($podminka);
+
+    $json = stahniJson(ZDROJ . '?' . implode('&', $dotaz));
+    if (($json['status'] ?? '') !== 'success' || !is_array($json['data'] ?? null)) {
         throw new RuntimeException('Portál vrátil neočekávanou odpověď.');
     }
     return $json['data'];
@@ -103,7 +117,7 @@ function zaznam(array $udaje, string $kml): string
 }
 
 /** Uloží záznamy, pokud jich není podezřele málo proti minulé verzi. */
-function uloz(string $soubor, string $klic, array $zaznamy): int
+function uloz(string $soubor, string $klic, array $zaznamy, bool $smiBytPrazdny = false): int
 {
     $cesta = SLOZKA . '/' . $soubor;
     $pocet = count($zaznamy);
@@ -111,7 +125,7 @@ function uloz(string $soubor, string $klic, array $zaznamy): int
     if (is_file($cesta) && preg_match('/"pocet":(\d+)/', (string) file_get_contents($cesta, false, null, 0, 200), $m)) {
         $pred = (int) $m[1];
     }
-    if ($pocet === 0 || $pocet < $pred / 2) {
+    if (($pocet === 0 && !$smiBytPrazdny) || $pocet < $pred / 2) {
         throw new RuntimeException("Podezřele málo záznamů: $pocet (dříve $pred).");
     }
     $json = '{"aktualizovano":"' . gmdate('Y-m-d\TH:i:s\Z') . '","pocet":' . $pocet
@@ -123,12 +137,17 @@ function uloz(string $soubor, string $klic, array $zaznamy): int
     return $pocet;
 }
 
-function aktualizujEmbarga(): int
+/** Uloží embarga a do $roky doplní roky, pro které jsou potřeba závody z ORISu. */
+function aktualizujEmbarga(array &$roky): int
 {
     $sloupce = ['id', 'title', 'patron', 'map_sport', 'embargo_until', 'shape_kml'];
     $zaznamy = [];
     foreach (stahni($sloupce, 'has_embargo = true') as $r) {
         $datum = (string) ($r['embargo_until'] ?? '');
+        $rok = (int) substr($datum, 0, 4);
+        if ($rok >= 2000 && $rok <= (int) date('Y') + 3) {
+            $roky[$rok] = $rok;
+        }
         $zaznamy[] = zaznam([
             'id' => (int) $r['id'],
             'nazev' => trim((string) ($r['title'] ?? '')),
@@ -160,6 +179,33 @@ function aktualizujArchiv(string $nazev, int $od, int $do): int
     return uloz("archiv-$nazev.json", 'mapy', $zaznamy);
 }
 
+function aktualizujZavody(int $rok): int
+{
+    $json = stahniJson(ORIS . '?' . http_build_query([
+        'format' => 'json',
+        'method' => 'getEventList',
+        'all' => 1,
+        'datefrom' => "$rok-01-01",
+        'dateto' => "$rok-12-31",
+        'level' => UROVNE,
+    ]));
+    if (($json['Status'] ?? '') !== 'OK' || !is_array($json['Data'] ?? null)) {
+        throw new RuntimeException('ORIS vrátil neočekávanou odpověď.');
+    }
+    $zaznamy = [];
+    foreach ($json['Data'] as $z) {
+        $zaznamy[] = json_encode([
+            'id' => (int) $z['ID'],
+            'nazev' => trim((string) $z['Name']),
+            'datum' => (string) $z['Date'],
+            'kluby' => array_values(array_filter([$z['Org1']['Abbr'] ?? '', $z['Org2']['Abbr'] ?? ''])),
+            'sport' => (int) ($z['Sport']['ID'] ?? 0),
+            'zruseno' => !empty($z['Cancelled']),
+        ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    }
+    return uloz("zavody-$rok.json", 'zavody', $zaznamy, true);
+}
+
 if (!is_dir(SLOZKA) && !mkdir(SLOZKA, 0755, true)) {
     konec(500, 'Nejde vytvořit složka data.');
 }
@@ -183,9 +229,10 @@ fflush($zamek);
 $zacatek = microtime(true);
 $zpravy = [];
 $chyba = false;
+$roky = [];
 
 try {
-    $zpravy[] = 'OK, uloženo embarg: ' . aktualizujEmbarga();
+    $zpravy[] = 'OK, uloženo embarg: ' . aktualizujEmbarga($roky);
 } catch (Throwable $e) {
     $chyba = true;
     $zpravy[] = 'CHYBA embarg: ' . $e->getMessage() . ' Zůstávají předchozí data.';
@@ -214,6 +261,30 @@ foreach ($stari as $nazev => $zmeneno) {
     } catch (Throwable $e) {
         $chyba = true;
         $zpravy[] = "CHYBA archivu od roku $nazev: " . $e->getMessage() . ' Zůstávají předchozí data.';
+    }
+}
+
+// Nejdřív chybějící roky od nejnovějšího, potom ty nejdéle neobnovené. Skončený rok už se neobnovuje.
+rsort($roky);
+$stari = [];
+foreach ($roky as $rok) {
+    $cesta = SLOZKA . "/zavody-$rok.json";
+    $zmeneno = is_file($cesta) ? (int) filemtime($cesta) : 0;
+    if ($zmeneno < mktime(0, 0, 0, 1, 15, $rok + 1) && time() - $zmeneno > STARI_ZAVODU) {
+        $stari[$rok] = $zmeneno;
+    }
+}
+asort($stari);
+foreach (array_keys($stari) as $rok) {
+    if (microtime(true) - $zacatek > CASOVY_LIMIT) {
+        $zpravy[] = 'Další roky z ORISu se stáhnou při příštím spuštění.';
+        break;
+    }
+    try {
+        $zpravy[] = "OK, ORIS $rok, uloženo závodů: " . aktualizujZavody($rok);
+    } catch (Throwable $e) {
+        $chyba = true;
+        $zpravy[] = "CHYBA ORIS $rok: " . $e->getMessage() . ' Zůstávají předchozí data.';
     }
 }
 

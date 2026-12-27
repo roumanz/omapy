@@ -1,4 +1,6 @@
 # Creates web/data/*.json locally (same format as aktualizace.php).
+# -OnlyOris downloads just the ORIS events, using the existing embarga.json.
+param([switch]$OnlyOris)
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -48,6 +50,25 @@ function Save-Data([string]$File, [string]$Key, [string[]]$Items) {
     "${File}: $($Items.Count) items, $([Math]::Round($json.Length / 1KB)) kB"
 }
 
+function Save-Events {
+    $embargoes = ([IO.File]::ReadAllText((Join-Path $dir 'embarga.json')) | ConvertFrom-Json).embarga
+    $years = $embargoes | Where-Object do | ForEach-Object { $_.do.Substring(0, 4) } | Sort-Object -Unique -Descending
+    foreach ($y in $years) {
+        $wc = New-Object Net.WebClient
+        $wc.Encoding = [Text.Encoding]::UTF8
+        $wc.Headers.Add('User-Agent', 'EmbargaBot/1.0')
+        $r = $wc.DownloadString("https://oris.ceskyorientak.cz/API/?format=json&method=getEventList&all=1&datefrom=$y-01-01&dateto=$y-12-31&level=1,2,3,7,8,9,10,12,14,16,17") | ConvertFrom-Json
+        if ($r.Status -ne 'OK') { throw 'Unexpected ORIS response' }
+        $events = foreach ($e in $r.Data.PSObject.Properties.Value) {
+            $clubs = (@($e.Org1.Abbr, $e.Org2.Abbr) | Where-Object { $_ } | ForEach-Object { Format-Text $_ }) -join ','
+            '{"id":' + $e.ID + ',"nazev":' + (Format-Text $e.Name) + ',"datum":"' + $e.Date + '","kluby":[' + $clubs + '],"sport":' + [int]$e.Sport.ID +
+                ',"zruseno":' + $(if ($e.Cancelled -eq '1') { 'true' } else { 'false' }) + '}'
+        }
+        Save-Data "zavody-$y.json" 'zavody' $events
+    }
+}
+if ($OnlyOris) { Save-Events; return }
+
 $items = foreach ($e in Get-Portal ('id','title','patron','map_sport','embargo_until','shape_kml') 'has_embargo = true') {
     $until = 'null'
     if ($e.embargo_until -match '^(?!1970)\d{4}-\d\d-\d\d') { $until = '"' + $Matches[0] + '"' }
@@ -67,3 +88,4 @@ foreach ($p in @('2020',2020,9999), @('2015',2015,2019), @('2010',2010,2014), @(
     }
     Save-Data "archiv-$($p[0]).json" 'mapy' $items
 }
+Save-Events
