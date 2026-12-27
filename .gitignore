@@ -1,0 +1,12 @@
+# Stažená data patří ČSOS, do repozitáře nepatří
+/web/data/
+
+# Balíčky k nahrání na hosting
+*.zip
+
+# Místní nastavení
+.claude/
+.vscode/
+.env
+Thumbs.db
+.DS_Store
