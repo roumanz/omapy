@@ -47,7 +47,7 @@ const REZIMY = {
     hledat: 'Hledat závod',
     razeni: { podle: 'do', smer: 1 },
     varovatPoDnech: 3,
-    sport: (z) => (z.sport === 'other' ? 'Neurčeno' : SPORTY[z.sport] || z.sport || 'Neurčeno'),
+    sport: null, // embarga jsou jen na pěší OB, údaj z portálu nic neříká
     typ: (z) => (jeAktualni(z) ? 'aktualni' : 'stare'),
     soubory: () => ['embarga'],
     odpovidaObdobi: (z, v) => v === '' || (v === 'aktualni' ? jeAktualni(z) : (z.do || '').startsWith(v)),
@@ -59,8 +59,8 @@ const REZIMY = {
     popis: (z) => [`Embargo do: ${datum(z.do)}`],
     csv: {
       soubor: 'embarga.csv',
-      hlavicka: ['Embargo do', 'Závod', 'Klub', 'Sport', 'Odkaz'],
-      radek: (z) => [z.do, z.nazev, z.klub, sport(z), odkazPortal(z)],
+      hlavicka: ['Embargo do', 'Závod', 'Klub', 'Odkaz'],
+      radek: (z) => [z.do, z.nazev, z.klub, odkazPortal(z)],
     },
     vypln: 0.25,
   },
@@ -111,7 +111,8 @@ let poradiNacitani = 0;
 
 // Embarga a mapy se v detailu embarga míchají, druh záznamu se proto pozná podle něj samotného.
 const druh = (z) => ('rok' in z ? REZIMY.archiv : REZIMY.embarga);
-const sport = (z) => druh(z).sport(z);
+const sport = (z) => (druh(z).sport ? druh(z).sport(z) : '');
+const klubASport = (z) => [z.klub && `Klub: ${z.klub}`, sport(z) && `Sport: ${sport(z)}`].filter(Boolean).join(', ');
 
 /* ---------- Data ---------- */
 
@@ -321,15 +322,17 @@ async function naplnObdobi() {
 
 function naplnVyber(id, hodnoty) {
   const drive = $(id).value;
-  // Zvolená hodnota zůstává, i když v novém období není: filtr se nesmí změnit potichu.
-  const seznam = [...new Set([...hodnoty, drive].filter(Boolean))].sort(porovnej);
+  const seznam = [...new Set(hodnoty.filter(Boolean))].sort(porovnej);
   $(id).replaceChildren(moznost('', 'Všechny'), ...seznam.map((h) => moznost(h, h)));
-  $(id).value = drive;
+  $(id).value = seznam.includes(drive) ? drive : '';
 }
 
+/** Nabídne jen kluby a sporty, které ve zvoleném období opravdu jsou. */
 function naplnKlubyASporty() {
-  naplnVyber('f-klub', zaznamy.map((z) => z.klub));
-  naplnVyber('f-sport', zaznamy.map(sport));
+  const obdobi = $('f-rok').value;
+  const vObdobi = zaznamy.filter((z) => rezim.odpovidaObdobi(z, obdobi));
+  naplnVyber('f-klub', vObdobi.map((z) => z.klub));
+  naplnVyber('f-sport', vObdobi.map(sport));
 }
 
 function filtruj() {
@@ -456,7 +459,7 @@ async function otevriDetail(embargo) {
   $('d-nazev').textContent = embargo.nazev;
   $('d-popis').replaceChildren(
     prvek('div', `Embargo do: ${datum(embargo.do)}`),
-    prvek('div', [embargo.klub && `Klub: ${embargo.klub}`, `Sport: ${sport(embargo)}`].filter(Boolean).join(', ')),
+    prvek('div', klubASport(embargo)),
     odkaz('Záznam na portálu ČSOS', odkazPortal(embargo)),
   );
   vypisZavody(tento);
@@ -550,7 +553,7 @@ function obsahPopupu(seznam) {
     const p = prvek('div', undefined, { className: 'popup-polozka' });
     p.append(prvek('strong', z.nazev));
     druh(z).popis(z).forEach((t) => p.append(prvek('div', t)));
-    p.append(prvek('div', [z.klub && `Klub: ${z.klub}`, `Sport: ${sport(z)}`].filter(Boolean).join(', ')));
+    p.append(prvek('div', klubASport(z)));
     const odkazy = prvek('div', undefined, { className: 'popup-odkazy' });
     if (z.nahled) odkazy.append(odkaz('Náhled mapy', odkazNahled(z)));
     odkazy.append(odkaz('Záznam na portálu ČSOS', odkazPortal(z)));
@@ -785,6 +788,7 @@ function zvolRezim() {
     if (a.hash === `#${nove}`) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
+  $('obal-sport').hidden = !rezim.sport;
   $('f-text').value = '';
   $('f-text').placeholder = rezim.hledat;
   $('f-klub').replaceChildren(moznost('', 'Všechny'));

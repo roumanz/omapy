@@ -13,7 +13,7 @@ Embargované prostory a archiv map pro orientační sporty v Česku na mapě i v
 - mapa a seznam vedle sebe, na mobilu s přepínáním
 - blízká embarga se na mapě republiky slučují do koleček s počtem
 - kliknutí do mapy vypíše všechny mapy na daném místě
-- filtr podle období, klubu, sportu a názvu
+- filtr podle období, klubu a názvu, v archivu i podle sportu
 - topografický a letecký podklad ČÚZK nebo OpenStreetMap
 - export vyfiltrovaného seznamu do CSV
 

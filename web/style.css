@@ -120,6 +120,7 @@ a { color: #1b5fae; }
   #filtry { order: 3; flex-basis: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   #filtry label { min-width: 0; }
   #filtry .siroky { max-width: none; }
+  #obal-sport[hidden] + .siroky { grid-column: 1 / -1; }
   #filtry select { width: 100%; }
   select, input { font-size: 16px; }
   main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
