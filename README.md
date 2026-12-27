@@ -1,21 +1,24 @@
 # omapy
 
-Přehled embargovaných prostorů pro orientační sporty v Česku na mapě i v seznamu.
+Embargované prostory a archiv map pro orientační sporty v Česku na mapě i v seznamu.
 
 **Živá verze:** https://o-tools.rouman.eu/omapy/
 
 ## Co umí
 
-- mapa a seznam embarg vedle sebe, na mobilu s přepínáním
-- filtr podle období, klubu, sportu a názvu závodu
+- embarga: aktuální i starší, s datem, do kdy platí
+- archiv map ČSOS: obrysy, rok, měřítko a odkaz na náhled mapy na portálu
+- mapa a seznam vedle sebe, na mobilu s přepínáním
+- kliknutí do mapy vypíše všechny mapy na daném místě
+- filtr podle období, klubu, sportu a názvu
 - topografický a letecký podklad ČÚZK nebo OpenStreetMap
 - export vyfiltrovaného seznamu do CSV
 
 ## Jak to funguje
 
 1. CRON pravidelně spouští `web/aktualizace.php`.
-2. Skript jedním dotazem stáhne embarga z [mapového portálu ČSOS](https://mapy.ceskyorientak.cz/) a uloží je do `web/data/embarga.json`.
-3. Stránka čte jen tento soubor, takže návštěvníci portál nezatěžují.
+2. Skript stáhne embarga z [mapového portálu ČSOS](https://mapy.ceskyorientak.cz/) do `web/data/embarga.json`. Archiv je rozdělený podle období do souborů `web/data/archiv-RRRR.json` a při každém spuštění se obnoví nejvýš jedno období starší než 3 dny.
+3. Stránka čte jen tyto soubory, takže návštěvníci portál nezatěžují. Z archivu si prohlížeč stáhne jen zvolené období.
 
 Když se stažení nepovede, zůstanou na webu poslední platná data. Skript se nespustí častěji než jednou za 30 minut.
 
@@ -26,7 +29,7 @@ Databáze ani sestavení projektu nejsou potřeba. Mapu kreslí [MapLibre GL JS]
 Potřebuješ PHP 7.4 nebo novější s rozšířením cURL a možnost nastavit CRON.
 
 1. Nahraj obsah složky `web` na hosting. Může být i v podsložce.
-2. Otevři v prohlížeči `https://tvoje-adresa/aktualizace.php`. Skript vytvoří složku `data` a vypíše `OK, uloženo embarg: …`.
+2. Otevři v prohlížeči `https://tvoje-adresa/aktualizace.php`. Skript vytvoří složku `data` a vypíše, kolik embarg a map uložil. Pokud napíše, že další období stáhne příště, spusť ho po 30 minutách znovu.
 3. Nastav CRON na stejnou adresu, stačí jednou za 12 hodin.
 
 Rozhraní portálu ČSOS není veřejně zdokumentované a může se změnit. Pokud chceš provozovat vlastní kopii, domluv se předem se správci portálu a nezkracuj interval aktualizace.
@@ -42,7 +45,7 @@ powershell -ExecutionPolicy Bypass -File dev/server.ps1
 
 ## Data
 
-Repozitář neobsahuje žádná stažená data. Embarga spravuje Český svaz orientačních sportů a závazné jsou jen údaje na jeho [mapovém portálu](https://mapy.ceskyorientak.cz/). Tento projekt není oficiální službou ČSOS.
+Repozitář neobsahuje žádná stažená data a web nekopíruje obrazy map, jen odkazuje na náhledy na portálu. Práva k mapám mají jejich vydavatelé. Embarga a archiv spravuje Český svaz orientačních sportů a závazné jsou jen údaje na jeho [mapovém portálu](https://mapy.ceskyorientak.cz/). Tento projekt není oficiální službou ČSOS.
 
 Mapové podklady: © ČÚZK, © přispěvatelé OpenStreetMap.
 

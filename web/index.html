@@ -3,14 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Embarga pro orientační běh</title>
-  <meta name="description" content="Přehled embargovaných prostorů pro orientační sporty v Česku na mapě i v seznamu.">
+  <title>Embarga a archiv map pro orientační běh</title>
+  <meta name="description" content="Embargované prostory a archiv map pro orientační sporty v Česku na mapě i v seznamu.">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
   <header>
-    <h1>Embarga</h1>
+    <h1 class="skryty">Embarga a archiv map pro orientační běh</h1>
+    <nav aria-label="Zobrazená data">
+      <a href="#embarga">Embarga</a>
+      <a href="#archiv">Archiv map</a>
+    </nav>
     <form id="filtry">
       <label>Období
         <select id="f-rok"></select>
@@ -22,37 +26,31 @@
         <select id="f-sport"></select>
       </label>
       <label class="siroky">Název
-        <input id="f-text" type="search" placeholder="Hledat závod">
+        <input id="f-text" type="search">
       </label>
     </form>
     <button id="prepinac" type="button">Zobrazit mapu</button>
   </header>
 
   <main>
-    <section id="panel" aria-label="Seznam embarg">
+    <section id="panel" aria-label="Seznam">
       <div class="lista">
         <strong id="pocet" aria-live="polite">Načítám…</strong>
         <button id="csv" type="button">Stáhnout CSV</button>
       </div>
       <div class="tabulka">
         <table>
-          <thead>
-            <tr>
-              <th aria-sort="ascending"><button type="button" data-razeni="do">Embargo do</button></th>
-              <th><button type="button" data-razeni="nazev">Závod</button></th>
-              <th><button type="button" data-razeni="klub">Klub</button></th>
-            </tr>
-          </thead>
+          <thead><tr id="hlavicka"></tr></thead>
           <tbody id="seznam"></tbody>
         </table>
-        <p id="prazdno" hidden>Filtrům neodpovídá žádné embargo.</p>
+        <p id="prazdno" hidden>Filtrům nic neodpovídá.</p>
       </div>
       <footer>
         <span id="stari"></span>
         Závazné jsou údaje na <a href="https://mapy.ceskyorientak.cz/" target="_blank" rel="noopener">mapovém portálu ČSOS</a>.
       </footer>
     </section>
-    <section id="mapa" aria-label="Mapa embarg">
+    <section id="mapa" aria-label="Mapa">
       <label id="podklad">Podklad
         <select id="f-podklad">
           <option value="ztm">Topografická</option>
@@ -64,6 +62,6 @@
   </main>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-  <script src="app.js"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>

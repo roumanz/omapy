@@ -1,100 +1,299 @@
 'use strict';
 
-const PORTAL = 'https://mapy.ceskyorientak.cz/cs/maps/';
-const SPORTY = { foot: 'OB', sprint: 'Sprint', mtbo: 'MTBO', ski: 'LOB', trail: 'Trail', other: 'Neurčeno' };
+const PORTAL = 'https://mapy.ceskyorientak.cz';
+const SPORTY = { foot: 'OB', sprint: 'Sprint', mtbo: 'MTBO', ski: 'LOB', trail: 'Trail', extreme: 'Extrémní', indoor: 'Indoor', other: 'Jiný' };
 const CR = [[12.0, 48.5], [18.95, 51.1]];
+const DAVKA = 200; // kolik řádků seznamu se vykreslí najednou
+const MAX_V_POPUPU = 40;
+
+// Soubory archivu: [název, od roku, do roku]. Stejné dělení je v aktualizace.php.
+const SOUBORY_ARCHIVU = [
+  ['2020', 2020, 9999], ['2015', 2015, 2019], ['2010', 2010, 2014], ['2000', 2000, 2009],
+  ['1990', 1990, 1999], ['1980', 1980, 1989], ['1950', 0, 1979],
+];
 
 const $ = (id) => document.getElementById(id);
 const dnes = new Date().toLocaleDateString('sv-SE'); // RRRR-MM-DD v místním čase
-const porovnej = new Intl.Collator('cs', { numeric: true }).compare;
+const collator = new Intl.Collator('cs', { numeric: true });
+const porovnej = (a, b) => (typeof a === 'number' && typeof b === 'number' ? a - b : collator.compare(a, b));
 const bezDiakritiky = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-
-let embarga = [];
-let zobrazena = [];
-let vybrane = null;
-let razeni = { podle: 'do', smer: 1 };
-let mapa = null;
-let mapaHotova = false;
-let popup = null;
 
 const datum = (iso) => (iso ? iso.split('-').reverse().map(Number).join('. ') : 'bez data');
 const jeAktualni = (e) => e.do !== null && e.do >= dnes;
-const sport = (e) => SPORTY[e.sport] || e.sport || 'Neurčeno';
+const meritko = (m) => (m.meritko ? `1 : ${m.meritko.toLocaleString('cs-CZ')}` : '');
+const odkazPortal = (z) => `${PORTAL}/cs/maps/${z.id}/fusion`;
+const odkazNahled = (m) => (m.nahled ? `${PORTAL}/data/jpg/${encodeURIComponent(m.nahled)}.jpg` : '');
+const sklonuj = (n, jeden, dva, pet) => `${n.toLocaleString('cs-CZ')} ${n === 1 ? jeden : n >= 2 && n <= 4 ? dva : pet}`;
 
 function prvek(znacka, text, vlastnosti = {}) {
   const el = document.createElement(znacka);
   if (text !== undefined) el.textContent = text;
   return Object.assign(el, vlastnosti);
 }
+const odkaz = (text, href) => prvek('a', text, { href, target: '_blank', rel: 'noopener' });
 
-/* ---------- Filtry a seznam ---------- */
+/* ---------- Co se liší mezi embargy a archivem ---------- */
 
-function naplnFiltry() {
-  const roky = [...new Set(embarga.map((e) => (e.do ? e.do.slice(0, 4) : 'bez')))]
-    .filter((r) => r !== 'bez').sort().reverse();
-  const moznost = (hodnota, text) => new Option(text, hodnota);
+const REZIMY = {
+  embarga: {
+    klic: 'embarga',
+    pocet: (n) => sklonuj(n, 'embargo', 'embarga', 'embarg'),
+    hledat: 'Hledat závod',
+    razeni: { podle: 'do', smer: 1 },
+    varovatPoDnech: 3,
+    sport: (z) => (z.sport === 'other' ? 'Neurčeno' : SPORTY[z.sport] || z.sport || 'Neurčeno'),
+    typ: (z) => (jeAktualni(z) ? 'aktualni' : 'stare'),
+    soubory: () => ['embarga'],
+    odpovidaObdobi: (z, v) => v === '' || (v === 'aktualni' ? jeAktualni(z) : (z.do || '').startsWith(v)),
+    sloupce: [
+      { klic: 'do', nadpis: 'Embargo do', obsah: (z) => datum(z.do) },
+      { klic: 'nazev', nadpis: 'Závod' },
+      { klic: 'klub', nadpis: 'Klub' },
+    ],
+    popis: (z) => [`Embargo do: ${datum(z.do)}`],
+    csv: {
+      soubor: 'embarga.csv',
+      hlavicka: ['Embargo do', 'Závod', 'Klub', 'Sport', 'Odkaz'],
+      radek: (z) => [z.do, z.nazev, z.klub, sport(z), odkazPortal(z)],
+    },
+    vzhled: { vypln: 0.25, tecka: 6, okraj: 1.5 },
+  },
+  archiv: {
+    klic: 'mapy',
+    pocet: (n) => sklonuj(n, 'mapa', 'mapy', 'map'),
+    hledat: 'Hledat mapu',
+    razeni: { podle: 'rok', smer: -1 },
+    varovatPoDnech: 10,
+    sport: (z) => SPORTY[z.sport] || z.sport || 'Neurčeno',
+    typ: () => 'mapa',
+    soubory: (v) => {
+      const [od, po] = v.split('-').map(Number);
+      return SOUBORY_ARCHIVU.filter(([, a, b]) => a <= po && b >= od).map(([nazev]) => `archiv-${nazev}`);
+    },
+    odpovidaObdobi: (z, v) => {
+      const [od, po] = v.split('-').map(Number);
+      return z.rok >= od && z.rok <= po;
+    },
+    sloupce: [
+      { klic: 'rok', nadpis: 'Rok' },
+      { klic: 'nazev', nadpis: 'Mapa' },
+      { klic: 'klub', nadpis: 'Klub' },
+      { nadpis: 'Náhled', obsah: (z) => (z.nahled ? odkaz('Náhled', odkazNahled(z)) : '–') },
+    ],
+    popis: (z) => [[`Rok: ${z.rok}`, meritko(z) && `měřítko ${meritko(z)}`].filter(Boolean).join(', ')],
+    csv: {
+      soubor: 'archiv-map.csv',
+      hlavicka: ['Rok', 'Mapa', 'Klub', 'Sport', 'Měřítko', 'Náhled', 'Odkaz'],
+      radek: (z) => [z.rok, z.nazev, z.klub, sport(z), z.meritko || '', odkazNahled(z), odkazPortal(z)],
+    },
+    vzhled: { vypln: 0.07, tecka: 2.8, okraj: 0.4 },
+  },
+};
 
-  $('f-rok').append(moznost('aktualni', 'Aktuální'), ...roky.map((r) => moznost(r, r)), moznost('', 'Všechny roky'));
+let jmenoRezimu = null;
+let rezim = null;
+let razeni = null;
+let zaznamy = [];
+let zobrazena = [];
+let vykresleno = 0;
+let vybrane = null;
+let mapa = null;
+let mapaHotova = false;
+let popup = null;
+let poradiNacitani = 0;
 
-  const kluby = [...new Set(embarga.map((e) => e.klub).filter(Boolean))].sort(porovnej);
-  $('f-klub').append(moznost('', 'Všechny'), ...kluby.map((k) => moznost(k, k)));
+const sport = (z) => rezim.sport(z);
 
-  const sporty = [...new Set(embarga.map(sport))].sort(porovnej);
-  $('f-sport').append(moznost('', 'Všechny'), ...sporty.map((s) => moznost(s, s)));
+/* ---------- Data ---------- */
+
+const stazene = new Map();
+
+function doplnGeometrii(z) {
+  let [z1, j1, v1, s1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of z.obrys) {
+    if (x < z1) z1 = x;
+    if (x > v1) v1 = x;
+    if (y < j1) j1 = y;
+    if (y > s1) s1 = y;
+  }
+  z.meze = z.obrys.length ? [[z1, j1], [v1, s1]] : null;
+  z.hledani = bezDiakritiky(z.nazev);
+}
+
+function stahni(soubor, klic) {
+  if (!stazene.has(soubor)) {
+    const slib = fetch(`data/${soubor}.json`, { cache: 'no-cache' }).then(async (r) => {
+      if (!r.ok) throw new Error(`${soubor}: HTTP ${r.status}`);
+      const data = await r.json();
+      data[klic].forEach(doplnGeometrii);
+      return { kdy: new Date(data.aktualizovano), zaznamy: data[klic] };
+    });
+    slib.catch(() => stazene.delete(soubor)); // příště to zkusit znovu
+    stazene.set(soubor, slib);
+  }
+  return stazene.get(soubor);
+}
+
+/** Načte soubory potřebné pro zvolené období a překreslí stránku. */
+async function nacti() {
+  const poradi = ++poradiNacitani;
+  const aktualniRezim = rezim;
+  $('pocet').textContent = 'Načítám…';
+  let casti;
+  try {
+    casti = await Promise.all(rezim.soubory($('f-rok').value).map((s) => stahni(s, aktualniRezim.klic)));
+  } catch (chyba) {
+    console.error(chyba);
+    if (poradi !== poradiNacitani) return;
+    zaznamy = [];
+    filtruj();
+    $('prazdno').hidden = true;
+    $('stari').textContent = '';
+    $('pocet').textContent = 'Data se nepodařilo načíst. Zkuste stránku obnovit.';
+    return;
+  }
+  if (poradi !== poradiNacitani) return; // mezitím uživatel zvolil něco jiného
+
+  zaznamy = casti.flatMap((c) => c.zaznamy);
+  const kdy = new Date(Math.min(...casti.map((c) => c.kdy)));
+  $('stari').textContent = `Aktualizováno ${kdy.toLocaleString('cs-CZ', { dateStyle: 'medium', timeStyle: 'short' })}.`;
+  if (Date.now() - kdy > rezim.varovatPoDnech * 864e5) {
+    $('stari').textContent += ` Pozor, data jsou starší než ${rezim.varovatPoDnech} ${rezim.varovatPoDnech < 5 ? 'dny' : 'dní'}.`;
+  }
+  naplnKlubyASporty();
+  filtruj();
+}
+
+/* ---------- Filtry ---------- */
+
+const moznost = (hodnota, text) => new Option(text, hodnota);
+
+async function naplnObdobi() {
+  if (jmenoRezimu === 'embarga') {
+    $('f-rok').replaceChildren(moznost('aktualni', 'Aktuální'), moznost('', 'Všechny roky'));
+    const { zaznamy: vsechna } = await stahni('embarga', 'embarga');
+    if (jmenoRezimu !== 'embarga') return;
+    const roky = [...new Set(vsechna.map((e) => e.do && e.do.slice(0, 4)).filter(Boolean))].sort().reverse();
+    $('f-rok').options[0].after(...roky.map((r) => moznost(r, r)));
+    return;
+  }
+  const obdobi = prvek('optgroup', undefined, { label: 'Období' });
+  obdobi.append(
+    moznost('2020-9999', 'Od roku 2020'), moznost('2010-2019', '2010–2019'), moznost('2000-2009', '2000–2009'),
+    moznost('1990-1999', '1990–1999'), moznost('1980-1989', '1980–1989'), moznost('0-1979', 'Do roku 1979'),
+    moznost('0-9999', 'Všechny mapy'),
+  );
+  const roky = prvek('optgroup', undefined, { label: 'Jeden rok' });
+  for (let r = Number(dnes.slice(0, 4)) + 1; r >= 1960; r--) roky.append(moznost(`${r}-${r}`, r));
+  $('f-rok').replaceChildren(obdobi, roky);
+}
+
+function naplnVyber(id, hodnoty) {
+  const drive = $(id).value;
+  // Zvolená hodnota zůstává, i když v novém období není: filtr se nesmí změnit potichu.
+  const seznam = [...new Set([...hodnoty, drive].filter(Boolean))].sort(porovnej);
+  $(id).replaceChildren(moznost('', 'Všechny'), ...seznam.map((h) => moznost(h, h)));
+  $(id).value = drive;
+}
+
+function naplnKlubyASporty() {
+  naplnVyber('f-klub', zaznamy.map((z) => z.klub));
+  naplnVyber('f-sport', zaznamy.map(sport));
 }
 
 function filtruj() {
-  const rok = $('f-rok').value;
+  const obdobi = $('f-rok').value;
   const klub = $('f-klub').value;
   const sp = $('f-sport').value;
   const text = bezDiakritiky($('f-text').value.trim());
 
-  zobrazena = embarga.filter((e) =>
-    (rok === '' || (rok === 'aktualni' ? jeAktualni(e) : (e.do || '').startsWith(rok))) &&
-    (!klub || e.klub === klub) &&
-    (!sp || sport(e) === sp) &&
-    (!text || bezDiakritiky(e.nazev).includes(text)));
+  zobrazena = zaznamy.filter((z) =>
+    rezim.odpovidaObdobi(z, obdobi) &&
+    (!klub || z.klub === klub) &&
+    (!sp || sport(z) === sp) &&
+    (!text || z.hledani.includes(text)));
 
   serad();
-  if (vybrane !== null && !zobrazena.some((e) => e.id === vybrane)) zrusVyber();
+  if (vybrane !== null && !zobrazena.some((z) => z.id === vybrane)) zrusVyber();
   vykresliSeznam();
   vykresliMapu();
 }
+
+/* ---------- Seznam ---------- */
 
 function serad() {
   const { podle, smer } = razeni;
   zobrazena.sort((a, b) => {
     // Prázdné hodnoty patří na konec bez ohledu na směr řazení.
     if (!a[podle] || !b[podle]) return (a[podle] ? 0 : 1) - (b[podle] ? 0 : 1);
-    return smer * porovnej(a[podle], b[podle]) || porovnej(a.do || '', b.do || '');
+    return smer * porovnej(a[podle], b[podle]) || porovnej(a.do || a.nazev, b.do || b.nazev);
   });
+}
+
+function vykresliHlavicku() {
+  $('hlavicka').replaceChildren(...rezim.sloupce.map((s) => {
+    const th = prvek('th');
+    if (!s.klic) {
+      th.append(prvek('span', s.nadpis));
+      return th;
+    }
+    const b = prvek('button', s.nadpis, { type: 'button' });
+    b.addEventListener('click', () => {
+      razeni = { podle: s.klic, smer: razeni.podle === s.klic ? -razeni.smer : 1 };
+      vykresliHlavicku();
+      serad();
+      vykresliSeznam();
+    });
+    if (razeni.podle === s.klic) th.setAttribute('aria-sort', razeni.smer === 1 ? 'ascending' : 'descending');
+    th.append(b);
+    return th;
+  }));
+}
+
+function radek(z) {
+  const tr = prvek('tr');
+  tr.dataset.id = z.id;
+  tr.classList.toggle('stary', rezim.typ(z) === 'stare');
+  tr.classList.toggle('vybrany', z.id === vybrane);
+  rezim.sloupce.forEach((s) => {
+    const td = prvek('td');
+    if (s.klic === 'nazev') {
+      td.append(prvek('button', z.nazev, { type: 'button' }));
+      if (!z.obrys.length) td.append(' (na portálu chybí obrys)');
+    } else {
+      td.append(s.obsah ? s.obsah(z) : z[s.klic] || '–');
+    }
+    tr.append(td);
+  });
+  return tr;
+}
+
+function pridejRadky(do_) {
+  $('seznam').append(...zobrazena.slice(vykresleno, do_).map(radek));
+  vykresleno = Math.min(do_, zobrazena.length);
 }
 
 function vykresliSeznam() {
   const n = zobrazena.length;
-  $('pocet').textContent = n + (n === 1 ? ' embargo' : n >= 2 && n <= 4 ? ' embarga' : ' embarg');
+  $('pocet').textContent = rezim.pocet(n);
   $('prazdno').hidden = n > 0;
   $('csv').disabled = n === 0;
-
-  $('seznam').replaceChildren(...zobrazena.map((e) => {
-    const radek = prvek('tr');
-    radek.dataset.id = e.id;
-    radek.classList.toggle('stary', !jeAktualni(e));
-    radek.classList.toggle('vybrany', e.id === vybrane);
-    const nazev = prvek('td');
-    nazev.append(prvek('button', e.nazev, { type: 'button' }));
-    if (!e.obrys.length) nazev.append(' (na portálu chybí obrys)');
-    radek.append(prvek('td', datum(e.do)), nazev, prvek('td', e.klub || '–'));
-    return radek;
-  }));
+  $('seznam').replaceChildren();
+  document.querySelector('.tabulka').scrollTop = 0;
+  vykresleno = 0;
+  pridejRadky(DAVKA);
 }
 
 function oznacRadek(posunout) {
-  for (const r of $('seznam').children) {
-    const ano = Number(r.dataset.id) === vybrane;
-    r.classList.toggle('vybrany', ano);
-    if (ano && posunout) r.scrollIntoView({ block: 'center' });
+  if (posunout) {
+    const poradi = zobrazena.findIndex((z) => z.id === vybrane);
+    if (poradi >= vykresleno) pridejRadky(poradi + DAVKA);
   }
+  document.querySelectorAll('#seznam .vybrany').forEach((r) => r.classList.remove('vybrany'));
+  const r = document.querySelector(`#seznam tr[data-id="${vybrane}"]`);
+  if (!r) return;
+  r.classList.add('vybrany');
+  if (posunout) r.scrollIntoView({ block: 'center' });
 }
 
 function zrusVyber() {
@@ -104,28 +303,25 @@ function zrusVyber() {
 
 /* ---------- Mapa ---------- */
 
-function meze(seznam) {
-  const b = new maplibregl.LngLatBounds();
-  seznam.forEach((e) => e.obrys.forEach((bod) => b.extend(bod)));
-  return b;
-}
-
 function geojson(typ) {
   return {
     type: 'FeatureCollection',
-    features: zobrazena.filter((e) => e.obrys.length).map((e) => ({
+    features: zobrazena.filter((z) => z.meze).map((z) => ({
       type: 'Feature',
-      id: e.id,
-      properties: { id: e.id, aktualni: jeAktualni(e) },
+      properties: { id: z.id, typ: rezim.typ(z) },
       geometry: typ === 'bod'
-        ? { type: 'Point', coordinates: meze([e]).getCenter().toArray() }
-        : { type: 'Polygon', coordinates: [e.obrys] },
+        ? { type: 'Point', coordinates: [(z.meze[0][0] + z.meze[1][0]) / 2, (z.meze[0][1] + z.meze[1][1]) / 2] }
+        : { type: 'Polygon', coordinates: [z.obrys] },
     })),
   };
 }
 
 function vykresliMapu() {
   if (!mapaHotova) return;
+  const { vypln, tecka, okraj } = rezim.vzhled;
+  mapa.setPaintProperty('vypln', 'fill-opacity', vypln);
+  mapa.setPaintProperty('tecky', 'circle-radius', tecka);
+  mapa.setPaintProperty('tecky', 'circle-stroke-width', okraj);
   mapa.getSource('plochy').setData(geojson('plocha'));
   mapa.getSource('body').setData(geojson('bod'));
   zvyrazni();
@@ -138,16 +334,21 @@ function zvyrazni() {
 
 function obsahPopupu(seznam) {
   const obal = prvek('div');
-  seznam.forEach((e) => {
+  if (seznam.length > 1) obal.append(prvek('div', `Na tomto místě: ${rezim.pocet(seznam.length)}`, { className: 'popup-pocet' }));
+  seznam.slice(0, MAX_V_POPUPU).forEach((z) => {
     const p = prvek('div', undefined, { className: 'popup-polozka' });
-    p.append(
-      prvek('strong', e.nazev),
-      prvek('div', `Embargo do: ${datum(e.do)}`),
-      prvek('div', [e.klub && `Klub: ${e.klub}`, `Sport: ${sport(e)}`].filter(Boolean).join(', ')),
-      prvek('a', 'Záznam na portálu ČSOS', { href: `${PORTAL}${e.id}/fusion`, target: '_blank', rel: 'noopener' }),
-    );
+    p.append(prvek('strong', z.nazev));
+    rezim.popis(z).forEach((t) => p.append(prvek('div', t)));
+    p.append(prvek('div', [z.klub && `Klub: ${z.klub}`, `Sport: ${sport(z)}`].filter(Boolean).join(', ')));
+    const odkazy = prvek('div', undefined, { className: 'popup-odkazy' });
+    if (z.nahled) odkazy.append(odkaz('Náhled mapy', odkazNahled(z)));
+    odkazy.append(odkaz('Záznam na portálu ČSOS', odkazPortal(z)));
+    p.append(odkazy);
     obal.append(p);
   });
+  if (seznam.length > MAX_V_POPUPU) {
+    obal.append(prvek('div', `A další: ${seznam.length - MAX_V_POPUPU}. Zúžíte je filtrem.`, { className: 'popup-polozka' }));
+  }
   return obal;
 }
 
@@ -158,15 +359,15 @@ function ukazPopup(poloha, seznam) {
 }
 
 function vyberZeSeznamu(id) {
-  const e = embarga.find((x) => x.id === id);
+  const z = zobrazena.find((x) => x.id === id);
   vybrane = id;
   oznacRadek(false);
-  if (!mapaHotova || !e.obrys.length) return;
-  prepni(true);
   zvyrazni();
-  const b = meze([e]);
-  mapa.fitBounds(b, { padding: 70, maxZoom: 14, duration: 700 });
-  ukazPopup([b.getCenter().lng, b.getNorth()], [e]);
+  if (popup) popup.remove();
+  if (!mapaHotova || !z.meze) return;
+  prepni(true);
+  mapa.fitBounds(z.meze, { padding: 70, maxZoom: 14, duration: 700 });
+  ukazPopup([(z.meze[0][0] + z.meze[1][0]) / 2, z.meze[1][1]], [z]);
 }
 
 function prepni(naMapu) {
@@ -202,17 +403,20 @@ function pripravMapu() {
   mapa.addControl(new maplibregl.ScaleControl());
 
   mapa.on('load', () => {
-    const barva = ['case', ['get', 'aktualni'], '#c62828', '#5b665f'];
+    const barva = ['match', ['get', 'typ'], 'aktualni', '#c62828', 'mapa', '#7a1fa2', '#5b665f'];
     const prazdne = { type: 'FeatureCollection', features: [] };
     mapa.addSource('plochy', { type: 'geojson', data: prazdne });
     mapa.addSource('body', { type: 'geojson', data: prazdne });
-    mapa.addLayer({ id: 'vypln', type: 'fill', source: 'plochy', paint: { 'fill-color': barva, 'fill-opacity': 0.25 } });
-    mapa.addLayer({ id: 'obrys', type: 'line', source: 'plochy', paint: { 'line-color': barva, 'line-width': 2 } });
+    mapa.addLayer({ id: 'vypln', type: 'fill', source: 'plochy', paint: { 'fill-color': barva } });
+    mapa.addLayer({
+      id: 'obrys', type: 'line', source: 'plochy',
+      paint: { 'line-color': barva, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.7, 12, 2] },
+    });
     mapa.addLayer({ id: 'vyber', type: 'line', source: 'plochy', filter: ['==', ['get', 'id'], -1], paint: { 'line-color': '#1b5fae', 'line-width': 4 } });
     // Při pohledu na celou republiku jsou plochy příliš malé, proto je doplní body.
     mapa.addLayer({
       id: 'tecky', type: 'circle', source: 'body', maxzoom: 10,
-      paint: { 'circle-color': barva, 'circle-radius': 6, 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 },
+      paint: { 'circle-color': barva, 'circle-stroke-color': '#fff' },
     });
     mapaHotova = true;
     vykresliMapu();
@@ -222,7 +426,7 @@ function pripravMapu() {
   mapa.on('click', (ev) => {
     if (!mapaHotova) return;
     const ids = new Set(mapa.queryRenderedFeatures(ev.point, { layers: klikaci }).map((f) => f.properties.id));
-    const nalezena = zobrazena.filter((e) => ids.has(e.id));
+    const nalezena = zobrazena.filter((z) => ids.has(z.id));
     if (!nalezena.length) return;
     vybrane = nalezena[0].id;
     zvyrazni();
@@ -248,63 +452,72 @@ function textCsv() {
     if (/^[=+\-@]/.test(s)) s = `'${s}`; // Excel by text jinak vyhodnotil jako vzorec
     return `"${s.replace(/"/g, '""')}"`;
   };
-  const radky = zobrazena.map((e) => [e.do, e.nazev, e.klub, sport(e), `${PORTAL}${e.id}/fusion`]);
-  return '\uFEFF' + [['Embargo do', 'Závod', 'Klub', 'Sport', 'Odkaz'], ...radky]
+  return '\uFEFF' + [rezim.csv.hlavicka, ...zobrazena.map(rezim.csv.radek)]
     .map((r) => r.map(bunka).join(';')).join('\r\n');
 }
 
 function stahniCsv() {
   const url = URL.createObjectURL(new Blob([textCsv()], { type: 'text/csv;charset=utf-8' }));
-  prvek('a', '', { href: url, download: 'embarga.csv' }).click();
+  prvek('a', '', { href: url, download: rezim.csv.soubor }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /* ---------- Start ---------- */
 
+function zvolRezim() {
+  const nove = location.hash === '#archiv' ? 'archiv' : 'embarga';
+  if (nove === jmenoRezimu) return;
+  jmenoRezimu = nove;
+  rezim = REZIMY[nove];
+  razeni = { ...rezim.razeni };
+  zrusVyber();
+  document.querySelectorAll('nav a').forEach((a) => {
+    if (a.hash === `#${nove}`) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+  $('f-text').value = '';
+  $('f-text').placeholder = rezim.hledat;
+  $('f-klub').replaceChildren(moznost('', 'Všechny'));
+  $('f-sport').replaceChildren(moznost('', 'Všechny'));
+  zaznamy = [];
+  zobrazena = [];
+  vykresliHlavicku();
+  vykresliSeznam();
+  vykresliMapu();
+  $('prazdno').hidden = true;
+  $('stari').textContent = '';
+  naplnObdobi().catch(() => {}); // chybu stahování ohlásí nacti()
+  nacti();
+}
+
 function ovladani() {
-  $('filtry').addEventListener('input', filtruj);
+  $('f-rok').addEventListener('input', nacti);
+  ['f-klub', 'f-sport'].forEach((id) => $(id).addEventListener('input', filtruj));
+  let casovac;
+  $('f-text').addEventListener('input', () => {
+    clearTimeout(casovac);
+    casovac = setTimeout(filtruj, 150);
+  });
   $('filtry').addEventListener('submit', (ev) => ev.preventDefault());
   $('csv').addEventListener('click', stahniCsv);
   $('prepinac').addEventListener('click', () => prepni(!document.body.classList.contains('mapa')));
   $('seznam').addEventListener('click', (ev) => {
-    const radek = ev.target.closest('tr');
-    if (radek) vyberZeSeznamu(Number(radek.dataset.id));
+    const tr = ev.target.closest('tr');
+    if (tr && !ev.target.closest('a')) vyberZeSeznamu(Number(tr.dataset.id));
   });
-  document.querySelectorAll('[data-razeni]').forEach((b) => b.addEventListener('click', () => {
-    const podle = b.dataset.razeni;
-    razeni = { podle, smer: razeni.podle === podle ? -razeni.smer : 1 };
-    document.querySelectorAll('th').forEach((th) => th.removeAttribute('aria-sort'));
-    b.parentElement.setAttribute('aria-sort', razeni.smer === 1 ? 'ascending' : 'descending');
-    serad();
-    vykresliSeznam();
-  }));
+  document.querySelector('.tabulka').addEventListener('scroll', (ev) => {
+    const t = ev.currentTarget;
+    if (vykresleno < zobrazena.length && t.scrollTop + t.clientHeight > t.scrollHeight - 800) pridejRadky(vykresleno + DAVKA);
+  });
+  window.addEventListener('hashchange', zvolRezim);
 }
 
-async function start() {
-  try {
-    const odpoved = await fetch('data/embarga.json', { cache: 'no-cache' });
-    if (!odpoved.ok) throw new Error(`HTTP ${odpoved.status}`);
-    const data = await odpoved.json();
-    embarga = data.embarga;
-    const kdy = new Date(data.aktualizovano);
-    $('stari').textContent = `Aktualizováno ${kdy.toLocaleString('cs-CZ', { dateStyle: 'medium', timeStyle: 'short' })}.`;
-    if (Date.now() - kdy > 3 * 864e5) $('stari').textContent += ' Pozor, data jsou starší než 3 dny.';
-  } catch (chyba) {
-    console.error(chyba);
-    $('pocet').textContent = 'Embarga se nepodařilo načíst. Zkuste stránku obnovit.';
-    $('csv').disabled = true;
-    return;
-  }
-  naplnFiltry();
-  ovladani();
-  // Seznam musí fungovat, i když se mapa nespustí (třeba bez WebGL).
-  try {
-    pripravMapu();
-  } catch (chyba) {
-    console.error(chyba);
-    $('mapa').textContent = 'Mapu se v tomto prohlížeči nepodařilo spustit.';
-  }
-  filtruj();
+ovladani();
+// Seznam musí fungovat, i když se mapa nespustí (třeba bez WebGL).
+try {
+  pripravMapu();
+} catch (chyba) {
+  console.error(chyba);
+  $('mapa').textContent = 'Mapu se v tomto prohlížeči nepodařilo spustit.';
 }
-
-start();
+zvolRezim();
