@@ -11,6 +11,7 @@ Embargované prostory a archiv map pro orientační sporty v Česku na mapě i v
 - u každého embarga seznam archivních map, které v jeho prostoru leží
 - u embarga odkaz na závod v [ORISu](https://oris.ceskyorientak.cz/), i když má v ORISu jiný termín
 - mapa a seznam vedle sebe, na mobilu s přepínáním
+- blízká embarga se na mapě republiky slučují do koleček s počtem
 - kliknutí do mapy vypíše všechny mapy na daném místě
 - filtr podle období, klubu, sportu a názvu
 - topografický a letecký podklad ČÚZK nebo OpenStreetMap

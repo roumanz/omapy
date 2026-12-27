@@ -8,6 +8,8 @@ const SPORTY = { foot: 'OB', sprint: 'Sprint', mtbo: 'MTBO', ski: 'LOB', trail: 
 const CR = [[12.0, 48.5], [18.95, 51.1]];
 const DAVKA = 200; // kolik řádků seznamu se vykreslí najednou
 const MAX_V_POPUPU = 40;
+const ZOOM_OBRYSU = 10; // od tohoto přiblížení stačí obrysy, body a shluky zmizí
+const BARVY = { aktualni: '#c62828', mapa: '#7a1fa2', stare: '#5b665f' };
 const OKRAJ = 0.05; // mapa s menším překryvem zasahuje do embarga jen okrajem
 
 // Soubory archivu: [název, od roku, do roku]. Stejné dělení je v aktualizace.php.
@@ -60,7 +62,7 @@ const REZIMY = {
       hlavicka: ['Embargo do', 'Závod', 'Klub', 'Sport', 'Odkaz'],
       radek: (z) => [z.do, z.nazev, z.klub, sport(z), odkazPortal(z)],
     },
-    vzhled: { vypln: 0.25, tecka: 6, okraj: 1.5 },
+    vypln: 0.25,
   },
   archiv: {
     klic: 'mapy',
@@ -90,7 +92,7 @@ const REZIMY = {
       hlavicka: ['Rok', 'Mapa', 'Klub', 'Sport', 'Měřítko', 'Náhled', 'Odkaz'],
       radek: (z) => [z.rok, z.nazev, z.klub, sport(z), z.meritko || '', odkazNahled(z), odkazPortal(z)],
     },
-    vzhled: { vypln: 0.07, tecka: 2.8, okraj: 0.4 },
+    vypln: 0.07,
   },
 };
 
@@ -116,6 +118,9 @@ const sport = (z) => druh(z).sport(z);
 const stazene = new Map();
 
 function doplnGeometrii(z) {
+  // Některé obrysy mají na portálu délku posunutou o celou otočku (-342° místo 18°).
+  const otocky = z.obrys.length ? Math.round(z.obrys[0][0] / 360) * 360 : 0;
+  if (otocky) z.obrys = z.obrys.map(([x, y]) => [Math.round((x - otocky) * 1e5) / 1e5, y]);
   let [z1, j1, v1, s1] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const [x, y] of z.obrys) {
     if (x < z1) z1 = x;
@@ -490,8 +495,7 @@ function vyberMapuVDetailu(id) {
   if (!mapaHotova) return;
   prepni(true);
   vykresliPrekryv();
-  mapa.fitBounds(m.meze, { padding: 70, maxZoom: 14, duration: 700 });
-  ukazPopup([(m.meze[0][0] + m.meze[1][0]) / 2, m.meze[1][1]], [m]);
+  ukazObrys(m);
 }
 
 /* ---------- Mapa ---------- */
@@ -511,12 +515,12 @@ function geojson(seznam, typ) {
 
 function vykresliMapu() {
   if (!mapaHotova) return;
-  const { vypln, tecka, okraj } = rezim.vzhled;
-  mapa.setPaintProperty('vypln', 'fill-opacity', vypln);
-  mapa.setPaintProperty('tecky', 'circle-radius', tecka);
-  mapa.setPaintProperty('tecky', 'circle-stroke-width', okraj);
+  mapa.setPaintProperty('vypln', 'fill-opacity', rezim.vypln);
   mapa.getSource('plochy').setData(geojson(zobrazena, 'plocha'));
-  mapa.getSource('body').setData(geojson(zobrazena, 'bod'));
+  // Embarga se na mapě republiky shlukují, mapy z archivu zůstávají jako jednotlivé body.
+  const shlukovat = jmenoRezimu === 'embarga';
+  mapa.getSource('body').setData(geojson(shlukovat ? [] : zobrazena, 'bod'));
+  mapa.getSource('embarga').setData(geojson(shlukovat ? zobrazena : [], 'bod'));
   zvyrazni();
 }
 
@@ -571,6 +575,47 @@ function ukazPopup(poloha, seznam) {
     .setLngLat(poloha).setDOMContent(obsahPopupu(seznam)).addTo(mapa);
 }
 
+/** Přiblíží mapu na obrys záznamu a nad něj umístí okénko. */
+function ukazObrys(z, doOkenka = [z]) {
+  mapa.fitBounds(z.meze, { padding: 70, maxZoom: 14, duration: 700 });
+  ukazPopup([(z.meze[0][0] + z.meze[1][0]) / 2, z.meze[1][1]], doOkenka);
+}
+
+/** Přiblíží mapu tak, aby se shluk rozpadl a všechna jeho embarga byla vidět. */
+async function rozbalShluk(shluk) {
+  const zdroj = mapa.getSource('embarga');
+  const { cluster_id: cislo, point_count: pocet } = shluk.properties;
+  const [listy, zoom] = await Promise.all([zdroj.getClusterLeaves(cislo, pocet, 0), zdroj.getClusterExpansionZoom(cislo)]);
+  const ids = new Set(listy.map((f) => f.properties.id));
+  const meze = new maplibregl.LngLatBounds();
+  zobrazena.filter((z) => ids.has(z.id)).forEach((z) => meze.extend(z.meze));
+  if (meze.isEmpty()) return;
+  const pohled = mapa.cameraForBounds(meze, { padding: 70, maxZoom: 14 });
+  mapa.easeTo({ center: pohled.center, zoom: Math.max(pohled.zoom, zoom), duration: 700 });
+}
+
+/** Kolečko s počtem. Kreslí se tady, aby mapa kvůli číslicím nemusela stahovat cizí písmo. */
+function obrazekShluku(id) {
+  const [, typ, pocet] = id.split('-');
+  const pomer = 2;
+  const prumer = (pocet.length > 2 ? 44 : pocet.length > 1 ? 36 : 30) * pomer;
+  const platno = prvek('canvas', undefined, { width: prumer, height: prumer });
+  const c = platno.getContext('2d');
+  c.beginPath();
+  c.arc(prumer / 2, prumer / 2, prumer / 2 - pomer, 0, 2 * Math.PI);
+  c.fillStyle = BARVY[typ];
+  c.fill();
+  c.lineWidth = 2 * pomer;
+  c.strokeStyle = '#fff';
+  c.stroke();
+  c.fillStyle = '#fff';
+  c.font = `600 ${14 * pomer}px system-ui, "Segoe UI", sans-serif`;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText(pocet, prumer / 2, prumer / 2 + pomer / 2);
+  mapa.addImage(id, c.getImageData(0, 0, prumer, prumer), { pixelRatio: pomer });
+}
+
 function vyberZeSeznamu(id) {
   const z = zobrazena.find((x) => x.id === id);
   vybrane = id;
@@ -580,8 +625,7 @@ function vyberZeSeznamu(id) {
   if (jmenoRezimu === 'embarga') otevriDetail(z);
   if (!mapaHotova || !z.meze) return;
   prepni(true);
-  mapa.fitBounds(z.meze, { padding: 70, maxZoom: 14, duration: 700 });
-  ukazPopup([(z.meze[0][0] + z.meze[1][0]) / 2, z.meze[1][1]], [z]);
+  ukazObrys(z);
 }
 
 function prepni(naMapu) {
@@ -634,11 +678,16 @@ function pripravMapu() {
   mapa.addControl(new maplibregl.ScaleControl());
 
   mapa.on('load', () => {
-    const barva = ['match', ['get', 'typ'], 'aktualni', '#c62828', 'mapa', '#7a1fa2', '#5b665f'];
+    const barva = ['match', ['get', 'typ'], 'aktualni', BARVY.aktualni, 'mapa', BARVY.mapa, BARVY.stare];
     const prazdne = { type: 'FeatureCollection', features: [] };
     mapa.addSource('plochy', { type: 'geojson', data: prazdne });
     mapa.addSource('body', { type: 'geojson', data: prazdne });
     mapa.addSource('prekryv', { type: 'geojson', data: prazdne });
+    mapa.addSource('embarga', {
+      type: 'geojson', data: prazdne,
+      cluster: true, clusterRadius: 45, clusterMaxZoom: ZOOM_OBRYSU - 1,
+      clusterProperties: { aktualnich: ['+', ['case', ['==', ['get', 'typ'], 'aktualni'], 1, 0]] },
+    });
     mapa.addLayer({ id: 'prekryv-vypln', type: 'fill', source: 'prekryv', paint: { 'fill-color': barva, 'fill-opacity': 0.04 } });
     mapa.addLayer({ id: 'prekryv-obrys', type: 'line', source: 'prekryv', paint: { 'line-color': barva, 'line-width': 1.2 } });
     mapa.addLayer({ id: 'vypln', type: 'fill', source: 'plochy', paint: { 'fill-color': barva } });
@@ -650,28 +699,50 @@ function pripravMapu() {
     mapa.addLayer({ id: 'prekryv-vyber', type: 'line', source: 'prekryv', filter: ['==', ['get', 'id'], -1], paint: { 'line-color': barva, 'line-width': 4 } });
     // Při pohledu na celou republiku jsou plochy příliš malé, proto je doplní body.
     mapa.addLayer({
-      id: 'tecky', type: 'circle', source: 'body', maxzoom: 10,
-      paint: { 'circle-color': barva, 'circle-stroke-color': '#fff' },
+      id: 'tecky', type: 'circle', source: 'body', maxzoom: ZOOM_OBRYSU,
+      paint: { 'circle-color': barva, 'circle-stroke-color': '#fff', 'circle-radius': 2.8, 'circle-stroke-width': 0.4 },
+    });
+    mapa.addLayer({
+      id: 'tecky-embarga', type: 'circle', source: 'embarga', maxzoom: ZOOM_OBRYSU, filter: ['!', ['has', 'point_count']],
+      paint: { 'circle-color': barva, 'circle-stroke-color': '#fff', 'circle-radius': 7, 'circle-stroke-width': 1.5 },
+    });
+    mapa.on('styleimagemissing', (ev) => { if (ev.id.startsWith('shluk-')) obrazekShluku(ev.id); });
+    // Shluk je červený, když je v něm aspoň jedno aktuální embargo.
+    mapa.addLayer({
+      id: 'shluky', type: 'symbol', source: 'embarga', maxzoom: ZOOM_OBRYSU, filter: ['has', 'point_count'],
+      layout: {
+        'icon-image': ['concat', 'shluk-', ['case', ['>', ['get', 'aktualnich'], 0], 'aktualni', 'stare'], '-', ['to-string', ['get', 'point_count']]],
+        'icon-allow-overlap': true,
+      },
     });
     mapaHotova = true;
     vykresliMapu();
   });
 
-  const klikaci = ['vypln', 'tecky', 'prekryv-vypln'];
+  const klikaci = ['vypln', 'tecky', 'tecky-embarga', 'prekryv-vypln'];
   mapa.on('click', (ev) => {
     if (!mapaHotova) return;
+    const [shluk] = mapa.queryRenderedFeatures(ev.point, { layers: ['shluky'] });
+    if (shluk) {
+      rozbalShluk(shluk).catch(console.error); // shluk mohl mezitím zmizet změnou filtru
+      return;
+    }
     const ids = new Set(mapa.queryRenderedFeatures(ev.point, { layers: klikaci }).map((f) => f.properties.id));
     const nalezena = zobrazena.filter((z) => ids.has(z.id));
     if (nalezena.length && !(detail && nalezena.includes(detail.embargo))) {
       vybrane = nalezena[0].id;
       zvyrazni();
       oznacRadek(true);
-      if (jmenoRezimu === 'embarga') otevriDetail(nalezena[0]);
+      if (jmenoRezimu === 'embarga') {
+        otevriDetail(nalezena[0]);
+        ukazObrys(nalezena[0], nalezena);
+        return;
+      }
     }
     const mapyZde = detail ? [...detail.uvnitr, ...detail.okrajem].filter((m) => ids.has(m.id)) : [];
     if (nalezena.length || mapyZde.length) ukazPopup(ev.lngLat, [...nalezena, ...mapyZde]);
   });
-  klikaci.forEach((v) => {
+  [...klikaci, 'shluky'].forEach((v) => {
     mapa.on('mouseenter', v, () => { mapa.getCanvas().style.cursor = 'pointer'; });
     mapa.on('mouseleave', v, () => { mapa.getCanvas().style.cursor = ''; });
   });
