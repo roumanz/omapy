@@ -42,6 +42,13 @@ Zkopíruj `web/nastaveni.vzor.js` jako `web/nastaveni.js`, vlož do něj svůj k
 
 Rozhraní portálu ČSOS není veřejně zdokumentované a může se změnit. Pokud chceš provozovat vlastní kopii, domluv se předem se správci portálu a nezkracuj interval aktualizace.
 
+### Automatické nasazení z GitHubu (nepovinné)
+
+Workflow `.github/workflows/nasazeni.yml` po každé změně složky `web` ve větvi `main` nahraje web přes šifrované FTP. Složku `data` nechává být. V nastavení repozitáře (Settings → Secrets and variables → Actions) potřebuje tyto secrets:
+
+- `FTP_SERVER`: adresa FTP serveru bez `ftp://`
+- `FTP_LOGIN` a `FTP_HESLO`: ideálně samostatný účet, který vidí jen do složky s webem
+- `MAPY_COM_KLIC`: klíč k Mapy.com, nepovinný
 ## Spuštění na vlastním počítači (Windows)
 
 PHP není potřeba. První příkaz stáhne data, druhý spustí web na http://localhost:8123/.

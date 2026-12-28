@@ -1,0 +1,58 @@
+name: Nasazení na hosting
+
+# Po každé změně webu ve větvi main, nebo ručně tlačítkem Run workflow.
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', '.github/workflows/nasazeni.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: nasazeni
+
+jobs:
+  nasadit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Kontrola PHP
+        run: php -l web/aktualizace.php
+
+      - name: Příprava souborů
+        env:
+          MAPY_COM_KLIC: ${{ secrets.MAPY_COM_KLIC }}
+        run: |
+          # Číslo verze v adresách donutí prohlížeče načíst nové soubory.
+          sed -i -E "s/\?v=[0-9]+/?v=${GITHUB_SHA::8}/" web/index.html
+          if [[ -n "$MAPY_COM_KLIC" && ! "$MAPY_COM_KLIC" =~ ^[A-Za-z0-9_-]+$ ]]; then
+            echo "::error::MAPY_COM_KLIC obsahuje nečekané znaky, zkontroluj, jestli je vložený celý a bez mezer."
+            exit 1
+          fi
+          printf "window.MAPY_COM_KLIC = '%s';\n" "$MAPY_COM_KLIC" > web/nastaveni.js
+
+      - name: Nahrání přes šifrované FTP
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_LOGIN: ${{ secrets.FTP_LOGIN }}
+          FTP_HESLO: ${{ secrets.FTP_HESLO }}
+        run: |
+          for udaj in FTP_SERVER FTP_LOGIN FTP_HESLO; do
+            if [[ -z "${!udaj}" ]]; then
+              echo "::error::Chybí secret $udaj."
+              exit 1
+            fi
+          done
+          uvozovky() { local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; }
+          # index.html jde poslední, aby neodkazoval na soubory, které na hostingu ještě nejsou.
+          for soubor in app.js style.css nastaveni.js aktualizace.php index.html; do
+            # Přihlášení jde přes standardní vstup, aby nebylo vidět v seznamu procesů.
+            printf 'user = "%s:%s"\n' "$(uvozovky "$FTP_LOGIN")" "$(uvozovky "$FTP_HESLO")" |
+              curl --config - --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 60 \
+                --retry 2 --upload-file "web/$soubor" "ftp://$FTP_SERVER/$soubor"
+            echo "Nahráno: $soubor"
+          done
