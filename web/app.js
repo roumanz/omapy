@@ -33,10 +33,12 @@ const plochaKm = (m) => (m.plocha ? `${m.plocha.toLocaleString('cs-CZ')} km²` :
 const meritko = (m) => (m.meritko ? `1 : ${m.meritko.toLocaleString('cs-CZ')}` : '');
 const odkazPortal = (z) => `${PORTAL}/cs/maps/${z.id}/fusion`;
 const odkazNahled = (m) => (m.nahled ? `${PORTAL}/data/jpg/${encodeURIComponent(m.nahled)}.jpg` : '');
-// DOMA ukládá obrázek mapy jako ID.jpg a variantu bez postupu jako ID.blank.jpg.
-const obrazekDoma = (z, pripona) => z.odkaz.replace(/show_map\.php\?.*?\bmap=(\d+).*$/, `map_images/$1${pripona}`);
+const obrazekDoma = (z, pripona) => {
+  const m = z.odkaz.match(/^(.*?)show_map\.php\?.*?\bmap=(\d+).*$/);
+  return m ? `${m[1]}map_images/${m[2]}${pripona}` : '';
+};
 /** Adresy obrázku mapy v pořadí, v jakém se mají zkusit. */
-const obrazkyMapy = (z) => (z.odkaz ? [obrazekDoma(z, '.blank.jpg'), obrazekDoma(z, '.jpg')] : [odkazNahled(z)].filter(Boolean));
+const obrazkyMapy = (z) => (z.odkaz ? [obrazekDoma(z, '.blank.jpg'), obrazekDoma(z, '.jpg')] : [odkazNahled(z)]).filter(Boolean);
 const sklonuj = (n, jeden, dva, pet) => `${n.toLocaleString('cs-CZ')} ${n === 1 ? jeden : n >= 2 && n <= 4 ? dva : pet}`;
 
 function prvek(znacka, text, vlastnosti = {}) {
@@ -1150,7 +1152,7 @@ function tlacitkoSdilet(z) {
 
 /* ---------- Start ---------- */
 
-function zvolRezim() {
+async function zvolRezim() {
   const [, jmeno, ...cisla] = location.hash.match(/^#(embarga|archiv|doma)(?:\/(\d+))?(?:\/(\d+))?$/) || [];
   const nove = jmeno || 'embarga';
   const id = Number(cisla[1] || cisla[0]);
@@ -1187,7 +1189,8 @@ function zvolRezim() {
   vykresliMapu();
   $('prazdno').hidden = true;
   $('stari').textContent = '';
-  naplnObdobi().catch(() => {}); // chybu stahování ohlásí nacti()
+  await naplnObdobi().catch(() => {}); // chybu stahování ohlásí nacti()
+  if (jmenoRezimu !== nove) return;
   if (cil) pripravCil();
   nacti();
 }
