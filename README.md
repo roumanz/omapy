@@ -29,7 +29,7 @@ Embargované prostory a archiv map pro orientační sporty v Česku na mapě i v
 
 Když se stažení nepovede, zůstanou na webu poslední platná data. Skript se nespustí častěji než jednou za 30 minut.
 
-Databáze ani sestavení projektu nejsou potřeba. Mapu kreslí [MapLibre GL JS](https://maplibre.org/), která se načítá z CDN unpkg.
+Databáze ani sestavení projektu nejsou potřeba. Mapu kreslí [MapLibre GL JS](https://maplibre.org/), která je uložená přímo ve složce `web` (verze 4.7.1), aby mapa nezávisela na cizím serveru.
 
 ## Instalace na hosting
 
@@ -69,4 +69,4 @@ Mapové podklady: © ČÚZK, © přispěvatelé OpenStreetMap, případně © Se
 
 ## Licence
 
-Kód je pod [licencí MIT](LICENSE). Na data a mapové podklady se licence nevztahuje.
+Kód je pod [licencí MIT](LICENSE), přiložená knihovna MapLibre GL JS má [vlastní licenci](web/maplibre-gl-LICENSE.txt). Na data a mapové podklady se licence nevztahuje.
