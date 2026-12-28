@@ -1,6 +1,7 @@
 # Creates web/data/*.json locally (same format as aktualizace.php).
 # -OnlyOris downloads just the ORIS events, using the existing embarga.json.
-param([switch]$OnlyOris)
+# -OnlyDoma downloads just the personal DOMA archives.
+param([switch]$OnlyOris, [switch]$OnlyDoma)
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -67,7 +68,37 @@ function Save-Events {
         Save-Data "zavody-$y.json" 'zavody' $events
     }
 }
+function Save-Doma {
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $archives = @(
+        @('martijan', 'Martijan', 'https://martijan.cz/maps/', 'martijan', 100000000),
+        @('hnizdil', "Hn$([char]0xED)zdil", 'https://hnizdil.pf.ujep.cz/', 'hnizdil', 101000000),
+        @('fyzio', 'Fyzio Liberec', 'https://www.fyzio-liberec.cz/doma/', 'Marek', 102000000)
+    )
+    foreach ($a in $archives) {
+        $wc = New-Object Net.WebClient
+        $wc.Encoding = [Text.Encoding]::UTF8
+        $wc.Headers.Add('User-Agent', 'EmbargaBot/1.0')
+        $html = $wc.DownloadString("$($a[2])index.php?user=$($a[3])&categoryID=0&year=0&filter=&displayMode=overviewMap&lang=cs")
+        $from = $html.IndexOf('overviewMapData = ') + 18
+        if ($from -lt 18) { throw "No overview data: $($a[0])" }
+        $maps = $html.Substring($from, $html.IndexOf("`n", $from) - $from).Trim().TrimEnd(';') | ConvertFrom-Json
+        $items = foreach ($m in $maps) {
+            $x = [double]::Parse($m.MapCenter.Longitude, $inv); $y = [double]::Parse($m.MapCenter.Latitude, $inv)
+            if ($x -lt 12.0 -or $x -gt 18.95 -or $y -lt 48.5 -or $y -gt 51.1 -or $m.Corners.Count -ne 4) { continue }
+            $c = [regex]::Match($m.TooltipMarkup, '(?s)</div><div>(.*?)\s*\((\d\d?)\.\s?(\d\d?)\.\s?(\d{4})\)<br\s*/?>(.*?)<br')
+            if (-not $c.Success) { continue }
+            $text = { param($s) Format-Text ([Net.WebUtility]::HtmlDecode(($s -replace '<[^>]*>', ''))) }
+            $kml = '<outerBoundaryIs><coordinates>' + (($m.Corners | ForEach-Object { "$($_.Longitude),$($_.Latitude)" }) -join ' ') + '</coordinates>'
+            '{"id":' + ($a[4] + [int]$m.MapId) + ',"nazev":' + (& $text $c.Groups[1].Value) + ',"misto":' + (& $text $c.Groups[5].Value) +
+                ',"datum":"' + ('{0}-{1:00}-{2:00}' -f $c.Groups[4].Value, [int]$c.Groups[3].Value, [int]$c.Groups[2].Value) + '","archiv":' + (Format-Text $a[1]) +
+                ',"odkaz":"' + "$($a[2])show_map.php?user=$($a[3])&map=$($m.MapId)" + '","obrys":' + [Kml]::Outline($kml) + '}'
+        }
+        Save-Data "doma-$($a[0]).json" 'doma' $items
+    }
+}
 if ($OnlyOris) { Save-Events; return }
+if ($OnlyDoma) { Save-Doma; return }
 
 $items = foreach ($e in Get-Portal ('id','title','patron','map_sport','embargo_until','shape_kml') 'has_embargo = true') {
     $until = 'null'
@@ -89,3 +120,4 @@ foreach ($p in @('2020',2020,9999), @('2015',2015,2019), @('2010',2010,2014), @(
     Save-Data "archiv-$($p[0]).json" 'mapy' $items
 }
 Save-Events
+Save-Doma

@@ -14,12 +14,13 @@
     <nav aria-label="Zobrazená data">
       <a href="#embarga">Embarga</a>
       <a href="#archiv">Archiv map</a>
+      <a href="#doma">Osobní<span class="jen-pocitac"> archivy</span></a>
     </nav>
     <form id="filtry">
       <label>Období
         <select id="f-rok"></select>
       </label>
-      <label>Klub
+      <label><span id="nadpis-skupiny">Klub</span>
         <select id="f-klub"></select>
       </label>
       <label id="obal-sport">Sport
@@ -60,7 +61,8 @@
       </div>
       <footer>
         <span id="stari"></span>
-        Závazné jsou údaje na <a href="https://mapy.ceskyorientak.cz/" target="_blank" rel="noopener">mapovém portálu ČSOS</a>.
+        <span id="zdroj-csos">Závazné jsou údaje na <a href="https://mapy.ceskyorientak.cz/" target="_blank" rel="noopener">mapovém portálu ČSOS</a>.</span>
+        <span id="zdroj-doma" hidden>Mapy zůstávají na webech svých majitelů, tady je jen jejich přehled.</span>
         <button id="b-novinky" type="button">Co je nového</button>
       </footer>
     </section>
@@ -81,6 +83,7 @@
     <h2 id="n-nadpis">Co je nového</h2>
     <h3>28. 12. 2026</h3>
     <ul>
+      <li>Přibyly mapy z osobních archivů DOMA, v samostatné záložce i u embarg, v jejichž prostoru leží.</li>
       <li>Filtr klubů a sportů nabízí jen to, co ve zvoleném období opravdu je. U embarg filtr sportu zmizel, všechna jsou na pěší OB.</li>
       <li>Blízká embarga se na mapě republiky slučují do koleček s počtem. Kliknutím na embargo se mapa přiblíží na jeho obrys.</li>
       <li>U embarga je odkaz na závod v ORISu. Když má závod v ORISu jiný termín, stránka na to upozorní.</li>

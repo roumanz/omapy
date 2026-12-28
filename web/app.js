@@ -9,8 +9,11 @@ const CR = [[12.0, 48.5], [18.95, 51.1]];
 const DAVKA = 200; // kolik řádků seznamu se vykreslí najednou
 const MAX_V_POPUPU = 40;
 const ZOOM_OBRYSU = 10; // od tohoto přiblížení stačí obrysy, body a shluky zmizí
-const BARVY = { aktualni: '#c62828', mapa: '#7a1fa2', stare: '#5b665f' };
+const BARVY = { aktualni: '#c62828', mapa: '#7a1fa2', doma: '#00796b', stare: '#5b665f' };
 const OKRAJ = 0.05; // mapa s menším překryvem zasahuje do embarga jen okrajem
+
+// Osobní archivy DOMA, stejný seznam je v aktualizace.php.
+const SOUBORY_DOMA = ['doma-martijan', 'doma-hnizdil', 'doma-fyzio'];
 
 // Soubory archivu: [název, od roku, do roku]. Stejné dělení je v aktualizace.php.
 const SOUBORY_ARCHIVU = [
@@ -96,6 +99,34 @@ const REZIMY = {
   },
 };
 
+REZIMY.doma = {
+  klic: 'doma',
+  pocet: REZIMY.archiv.pocet,
+  hledat: 'Hledat mapu nebo místo',
+  razeni: { podle: 'datum', smer: -1 },
+  varovatPoDnech: 21,
+  skupina: 'archiv',
+  nadpisSkupiny: 'Archiv',
+  sport: null,
+  typ: () => 'doma',
+  soubory: () => SOUBORY_DOMA,
+  staciCast: true, // archivy patří různým lidem, výpadek jednoho nesmí schovat ostatní
+  odpovidaObdobi: (z, v) => z.datum.startsWith(v),
+  sloupce: [
+    { klic: 'datum', nadpis: 'Datum', obsah: (z) => datum(z.datum) },
+    { klic: 'nazev', nadpis: 'Mapa' },
+    { klic: 'archiv', nadpis: 'Archiv' },
+    { nadpis: 'Odkaz', obsah: (z) => odkaz('Otevřít', z.odkaz) },
+  ],
+  popis: (z) => [`Datum: ${datum(z.datum)}`, z.misto && `Místo: ${z.misto}`, `Osobní archiv: ${z.archiv}`].filter(Boolean),
+  csv: {
+    soubor: 'osobni-archivy.csv',
+    hlavicka: ['Datum', 'Mapa', 'Místo', 'Archiv', 'Odkaz'],
+    radek: (z) => [z.datum, z.nazev, z.misto, z.archiv, z.odkaz],
+  },
+  vypln: 0.05,
+};
+
 let jmenoRezimu = null;
 let rezim = null;
 let razeni = null;
@@ -103,14 +134,15 @@ let zaznamy = [];
 let zobrazena = [];
 let vykresleno = 0;
 let vybrane = null;
-let detail = null; // otevřené embargo: { embargo, uvnitr, okrajem, vybranaMapa }
+let detail = null; // otevřené embargo: { embargo, uvnitr, okrajem, doma, vybranaMapa }
 let mapa = null;
 let mapaHotova = false;
 let popup = null;
 let poradiNacitani = 0;
 
 // Embarga a mapy se v detailu embarga míchají, druh záznamu se proto pozná podle něj samotného.
-const druh = (z) => ('rok' in z ? REZIMY.archiv : REZIMY.embarga);
+const druh = (z) => ('rok' in z ? REZIMY.archiv : 'archiv' in z ? REZIMY.doma : REZIMY.embarga);
+const skupina = (z) => z[rezim.skupina || 'klub'];
 const sport = (z) => (druh(z).sport ? druh(z).sport(z) : '');
 const klubASport = (z) => [z.klub && `Klub: ${z.klub}`, sport(z) && `Sport: ${sport(z)}`].filter(Boolean).join(', ');
 
@@ -130,7 +162,7 @@ function doplnGeometrii(z) {
     if (y > s1) s1 = y;
   }
   z.meze = z.obrys.length ? [[z1, j1], [v1, s1]] : null;
-  z.hledani = bezDiakritiky(z.nazev);
+  z.hledani = bezDiakritiky(`${z.nazev} ${z.misto || ''}`);
 }
 
 function stahni(soubor, klic) {
@@ -204,6 +236,27 @@ function podilPrekryvu(a, b) {
   return mensi ? ((uvnitr / (N * N)) * (v - z) * (s - j)) / mensi : 0;
 }
 
+/** Stáhne osobní archivy, které jsou zrovna dostupné. Chybu ohlásí, jen když není žádný. */
+async function stahniDostupne(soubory, klic) {
+  const vysledky = await Promise.allSettled(soubory.map((s) => stahni(s, klic)));
+  const casti = vysledky.filter((v) => v.status === 'fulfilled').map((v) => v.value);
+  vysledky.filter((v) => v.status === 'rejected').forEach((v) => console.warn(v.reason));
+  if (!casti.length) throw vysledky[0].reason;
+  return casti;
+}
+
+/** Mapy z osobních archivů v prostoru embarga, null při chybě. */
+async function domaVProstoru(embargo) {
+  try {
+    const casti = await stahniDostupne(SOUBORY_DOMA, REZIMY.doma.klic);
+    return casti.flatMap((c) => c.zaznamy.filter((m) => prekryvajiSe(embargo, m) && podilPrekryvu(embargo, m) >= OKRAJ))
+      .sort((a, b) => b.datum.localeCompare(a.datum));
+  } catch (chyba) {
+    console.error(chyba);
+    return null;
+  }
+}
+
 /** Mapy z archivu, které se s embargem překrývají: { uvnitr, okrajem }. */
 async function mapyVProstoru(embargo) {
   const casti = await Promise.all(SOUBORY_ARCHIVU.map(([nazev]) => stahni(`archiv-${nazev}`, REZIMY.archiv.klic)));
@@ -273,7 +326,10 @@ async function nacti() {
   $('pocet').textContent = 'Načítám…';
   let casti;
   try {
-    casti = await Promise.all(rezim.soubory($('f-rok').value).map((s) => stahni(s, aktualniRezim.klic)));
+    const soubory = rezim.soubory($('f-rok').value);
+    casti = rezim.staciCast
+      ? await stahniDostupne(soubory, aktualniRezim.klic)
+      : await Promise.all(soubory.map((s) => stahni(s, aktualniRezim.klic)));
   } catch (chyba) {
     console.error(chyba);
     if (poradi !== poradiNacitani) return;
@@ -309,6 +365,14 @@ async function naplnObdobi() {
     $('f-rok').options[0].after(...roky.map((r) => moznost(r, r)));
     return;
   }
+  if (jmenoRezimu === 'doma') {
+    $('f-rok').replaceChildren(moznost('', 'Všechny roky'));
+    const casti = await stahniDostupne(SOUBORY_DOMA, REZIMY.doma.klic);
+    if (jmenoRezimu !== 'doma') return;
+    const roky = [...new Set(casti.flatMap((c) => c.zaznamy.map((z) => z.datum.slice(0, 4))))].sort().reverse();
+    $('f-rok').append(...roky.map((r) => moznost(r, r)));
+    return;
+  }
   const obdobi = prvek('optgroup', undefined, { label: 'Období' });
   obdobi.append(
     moznost('2020-9999', 'Od roku 2020'), moznost('2010-2019', '2010–2019'), moznost('2000-2009', '2000–2009'),
@@ -331,7 +395,7 @@ function naplnVyber(id, hodnoty) {
 function naplnKlubyASporty() {
   const obdobi = $('f-rok').value;
   const vObdobi = zaznamy.filter((z) => rezim.odpovidaObdobi(z, obdobi));
-  naplnVyber('f-klub', vObdobi.map((z) => z.klub));
+  naplnVyber('f-klub', vObdobi.map(skupina));
   naplnVyber('f-sport', vObdobi.map(sport));
 }
 
@@ -344,7 +408,7 @@ function filtruj() {
   zavriDetail();
   zobrazena = zaznamy.filter((z) =>
     rezim.odpovidaObdobi(z, obdobi) &&
-    (!klub || z.klub === klub) &&
+    (!klub || skupina(z) === klub) &&
     (!sp || sport(z) === sp) &&
     (!text || z.hledani.includes(text)));
 
@@ -451,7 +515,7 @@ function zavriDetail() {
 
 async function otevriDetail(embargo) {
   if (detail && detail.embargo === embargo) return;
-  const tento = { embargo, uvnitr: [], okrajem: [], vybranaMapa: null };
+  const tento = { embargo, uvnitr: [], okrajem: [], doma: [], vybranaMapa: null };
   detail = tento;
   $('prehled').hidden = true;
   $('detail').hidden = false;
@@ -472,7 +536,8 @@ async function otevriDetail(embargo) {
   }
   $('d-pocet').textContent = 'Hledám mapy v archivu…';
   try {
-    Object.assign(tento, await mapyVProstoru(embargo));
+    const [zPortalu, doma] = await Promise.all([mapyVProstoru(embargo), domaVProstoru(embargo)]);
+    Object.assign(tento, zPortalu, { doma: doma || [], domaChybi: !doma });
   } catch (chyba) {
     console.error(chyba);
     if (detail === tento) $('d-pocet').textContent = 'Archiv map se nepodařilo načíst. Zkuste embargo otevřít znovu.';
@@ -481,18 +546,21 @@ async function otevriDetail(embargo) {
   if (detail !== tento) return; // mezitím uživatel otevřel jiné embargo
   const n = tento.uvnitr.length;
   $('d-pocet').textContent = n ? `V tomto prostoru: ${REZIMY.archiv.pocet(n)}` : 'V tomto prostoru archiv žádnou mapu nemá.';
-  $('d-tabulka').hidden = n + tento.okrajem.length === 0;
+  $('d-tabulka').hidden = n + tento.okrajem.length + tento.doma.length === 0 && !tento.domaChybi;
   $('d-seznam').replaceChildren(...tento.uvnitr.map(radek));
-  if (tento.okrajem.length) {
+  const pridejSkupinu = (text, mapy) => {
     const nadpis = prvek('tr', undefined, { className: 'skupina' });
-    nadpis.append(prvek('th', `Zasahují jen okrajem: ${REZIMY.archiv.pocet(tento.okrajem.length)}`, { colSpan: 4 }));
-    $('d-seznam').append(nadpis, ...tento.okrajem.map(radek));
-  }
+    nadpis.append(prvek('th', text, { colSpan: 4 }));
+    $('d-seznam').append(nadpis, ...mapy.map(radek));
+  };
+  if (tento.okrajem.length) pridejSkupinu(`Zasahují jen okrajem: ${REZIMY.archiv.pocet(tento.okrajem.length)}`, tento.okrajem);
+  if (tento.doma.length) pridejSkupinu(`Z osobních archivů: ${REZIMY.doma.pocet(tento.doma.length)}`, tento.doma);
+  if (tento.domaChybi) pridejSkupinu('Osobní archivy se nepodařilo načíst.', []);
   vykresliPrekryv();
 }
 
 function vyberMapuVDetailu(id) {
-  const m = [...detail.uvnitr, ...detail.okrajem].find((x) => x.id === id);
+  const m = [...detail.uvnitr, ...detail.okrajem, ...detail.doma].find((x) => x.id === id);
   detail.vybranaMapa = id;
   [...$('d-seznam').children].forEach((r) => r.classList.toggle('vybrany', Number(r.dataset.id) === id));
   if (!mapaHotova) return;
@@ -530,8 +598,8 @@ function vykresliMapu() {
 /** Obrysy archivních map pod otevřeným embargem. */
 function vykresliPrekryv() {
   if (!mapaHotova) return;
-  // Mapy zasahující jen okrajem se kreslí, až když si je uživatel vybere v seznamu.
-  const vybrana = detail?.okrajem.filter((m) => m.id === detail.vybranaMapa) ?? [];
+  // Mapy z osobních archivů a ty zasahující jen okrajem se kreslí, až když si je uživatel vybere v seznamu.
+  const vybrana = detail ? [...detail.okrajem, ...detail.doma].filter((m) => m.id === detail.vybranaMapa) : [];
   mapa.getSource('prekryv').setData(geojson(detail ? [...detail.uvnitr, ...vybrana] : [], 'plocha'));
   zvyrazni();
 }
@@ -556,7 +624,7 @@ function obsahPopupu(seznam) {
     p.append(prvek('div', klubASport(z)));
     const odkazy = prvek('div', undefined, { className: 'popup-odkazy' });
     if (z.nahled) odkazy.append(odkaz('Náhled mapy', odkazNahled(z)));
-    odkazy.append(odkaz('Záznam na portálu ČSOS', odkazPortal(z)));
+    odkazy.append(z.odkaz ? odkaz('Otevřít v osobním archivu', z.odkaz) : odkaz('Záznam na portálu ČSOS', odkazPortal(z)));
     p.append(odkazy);
     if (detail && z === detail.embargo) {
       // Na mobilu mapa zakrývá seznam, tlačítko k němu vrátí. Na počítači ho skrývá styl.
@@ -685,7 +753,7 @@ function pripravMapu() {
 
   // Událost load by čekala i na dlaždice podkladu a pomalý podklad by zdržel embarga.
   mapa.once('style.load', () => {
-    const barva = ['match', ['get', 'typ'], 'aktualni', BARVY.aktualni, 'mapa', BARVY.mapa, BARVY.stare];
+    const barva = ['match', ['get', 'typ'], 'aktualni', BARVY.aktualni, 'mapa', BARVY.mapa, 'doma', BARVY.doma, BARVY.stare];
     const prazdne = { type: 'FeatureCollection', features: [] };
     mapa.addSource('plochy', { type: 'geojson', data: prazdne });
     mapa.addSource('body', { type: 'geojson', data: prazdne });
@@ -747,7 +815,7 @@ function pripravMapu() {
         return;
       }
     }
-    const mapyZde = detail ? [...detail.uvnitr, ...detail.okrajem].filter((m) => ids.has(m.id)) : [];
+    const mapyZde = detail ? [...detail.uvnitr, ...detail.okrajem, ...detail.doma].filter((m) => ids.has(m.id)) : [];
     if (nalezena.length || mapyZde.length) ukazPopup(ev.lngLat, [...nalezena, ...mapyZde]);
   });
   [...klikaci, 'shluky'].forEach((v) => {
@@ -779,7 +847,7 @@ function stahniCsv() {
 /* ---------- Start ---------- */
 
 function zvolRezim() {
-  const nove = location.hash === '#archiv' ? 'archiv' : 'embarga';
+  const nove = { '#archiv': 'archiv', '#doma': 'doma' }[location.hash] || 'embarga';
   if (nove === jmenoRezimu) return;
   jmenoRezimu = nove;
   rezim = REZIMY[nove];
@@ -790,6 +858,9 @@ function zvolRezim() {
     else a.removeAttribute('aria-current');
   });
   $('obal-sport').hidden = !rezim.sport;
+  $('nadpis-skupiny').textContent = rezim.nadpisSkupiny || 'Klub';
+  $('zdroj-csos').hidden = nove === 'doma';
+  $('zdroj-doma').hidden = nove !== 'doma';
   $('f-text').value = '';
   $('f-text').placeholder = rezim.hledat;
   $('f-klub').replaceChildren(moznost('', 'Všechny'));

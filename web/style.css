@@ -115,8 +115,12 @@ a { color: #1b5fae; }
 
 @media (max-width: 760px) {
   header { gap: 8px; padding: 10px 12px; }
-  nav { flex: 1; gap: 14px; }
-  nav a { font-size: 17px; }
+  nav { flex: 1; gap: 12px; white-space: nowrap; }
+  nav a { font-size: 16px; }
+  .jen-pocitac { display: none; }
+  #prepinac { font-size: 14px; }
+  td, th button, th span { padding-left: 5px; padding-right: 5px; }
+  th:first-child button, th:first-child span, td:first-child { padding-left: 12px; }
   #prepinac, .jen-mobil { display: block; }
   #filtry { order: 3; flex-basis: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   #filtry label { min-width: 0; }
