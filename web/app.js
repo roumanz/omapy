@@ -64,6 +64,7 @@ function odkazObrazek(text, z) {
 const REZIMY = {
   embarga: {
     klic: 'embarga',
+    vse: '', // hodnota období, ve které jsou všechny záznamy
     pocet: (n) => sklonuj(n, 'embargo', 'embarga', 'embarg'),
     hledat: 'Název závodu',
     razeni: { podle: 'do', smer: 1 },
@@ -87,6 +88,7 @@ const REZIMY = {
   },
   archiv: {
     klic: 'mapy',
+    vse: '0-9999',
     pocet: (n) => sklonuj(n, 'mapa', 'mapy', 'map'),
     hledat: 'Název, místo, vydavatel',
     razeni: { podle: 'rok', smer: -1 },
@@ -125,6 +127,7 @@ const REZIMY = {
 
 REZIMY.doma = {
   klic: 'doma',
+  vse: '',
   pocet: REZIMY.archiv.pocet,
   hledat: 'Název nebo místo',
   razeni: { podle: 'datum', smer: -1 },
@@ -163,6 +166,8 @@ let mapa = null;
 let mapaHotova = false;
 let popup = null;
 let poradiNacitani = 0;
+let cil = null; // záznam z odkazu, který se má po načtení dat otevřít: { id, rok }
+let cekaNaMapu = null; // záznam vybraný dřív, než byla mapa připravená
 
 // Embarga a mapy se v detailu embarga míchají, druh záznamu se proto pozná podle něj samotného.
 const druh = (z) => ('rok' in z ? REZIMY.archiv : 'archiv' in z ? REZIMY.doma : REZIMY.embarga);
@@ -374,6 +379,7 @@ async function nacti() {
   }
   naplnKlubyASporty();
   filtruj();
+  otevriCil();
 }
 
 /* ---------- Filtry ---------- */
@@ -524,6 +530,7 @@ function oznacRadek(posunout) {
 function zrusVyber() {
   zavriDetail();
   vybrane = null;
+  zapisAdresu(null);
   if (popup) popup.remove();
 }
 
@@ -532,6 +539,7 @@ function zrusVyber() {
 function zavriDetail() {
   if (!detail) return;
   detail = null;
+  zapisAdresu(null);
   $('detail').hidden = true;
   $('prehled').hidden = false;
   if (popup) popup.remove();
@@ -547,10 +555,12 @@ async function otevriDetail(embargo) {
   $('detail').hidden = false;
   $('detail').scrollTop = 0;
   $('d-nazev').textContent = embargo.nazev;
+  const odkazy = prvek('div', undefined, { className: 'popup-odkazy' });
+  odkazy.append(odkaz('Záznam na portálu ČSOS', odkazPortal(embargo)), tlacitkoSdilet(embargo));
   $('d-popis').replaceChildren(
     prvek('div', `Embargo do: ${datum(embargo.do)}`),
     prvek('div', klubASport(embargo)),
-    odkaz('Záznam na portálu ČSOS', odkazPortal(embargo)),
+    odkazy,
     stazeniObrysu(embargo),
   );
   vypisZavody(tento);
@@ -649,6 +659,7 @@ function obsahPopupu(seznam) {
     const odkazy = prvek('div', undefined, { className: 'popup-odkazy' });
     if (obrazkyMapy(z).length) odkazy.append(odkazObrazek('Náhled mapy', z));
     odkazy.append(z.odkaz ? odkaz('Otevřít v osobním archivu', z.odkaz) : odkaz('Záznam na portálu ČSOS', odkazPortal(z)));
+    odkazy.append(tlacitkoSdilet(z));
     p.append(odkazy, stazeniObrysu(z));
     if (detail && z === detail.embargo) {
       // Na mobilu mapa zakrývá seznam, tlačítko k němu vrátí. Na počítači ho skrývá styl.
@@ -714,10 +725,13 @@ function obrazekShluku(id) {
 function vyberZeSeznamu(id) {
   const z = zobrazena.find((x) => x.id === id);
   vybrane = id;
+  cil = null;
+  zapisAdresu(z);
   oznacRadek(false);
   zvyrazni();
   if (popup) popup.remove();
   if (jmenoRezimu === 'embarga') otevriDetail(z);
+  cekaNaMapu = mapaHotova ? null : z;
   if (!mapaHotova || !z.meze) return;
   prepni(true);
   ukazObrys(z);
@@ -840,6 +854,11 @@ function pripravMapu() {
     mapaHotova = true;
     zvolPodklad();
     vykresliMapu();
+    vykresliPrekryv();
+    if (cekaNaMapu?.meze && cekaNaMapu.id === vybrane) {
+      prepni(true);
+      ukazObrys(cekaNaMapu);
+    }
   });
 
   const klikaci = ['vypln', 'tecky', 'prekryv-vypln'];
@@ -854,6 +873,8 @@ function pripravMapu() {
     const nalezena = zobrazena.filter((z) => ids.has(z.id));
     if (nalezena.length && !(detail && nalezena.includes(detail.embargo))) {
       vybrane = nalezena[0].id;
+      cil = null;
+      zapisAdresu(nalezena[0]);
       zvyrazni();
       oznacRadek(true);
       if (jmenoRezimu === 'embarga') {
@@ -1068,12 +1089,82 @@ function stazeniObrysu(z) {
   return obal;
 }
 
+/* ---------- Odkaz na konkrétní záznam ---------- */
+
+/** Adresa záznamu za mřížkou: #embarga/123, #archiv/2018/123. Rok určuje, které období archivu se má stáhnout. */
+function adresaZaznamu(z) {
+  const jmeno = Object.keys(REZIMY).find((k) => REZIMY[k] === druh(z));
+  return `#${[jmeno, z.rok, z.id].filter(Boolean).join('/')}`;
+}
+
+function zapisAdresu(z) {
+  if (cil) return; // odkaz se ještě otevírá, při chybě musí jít stránku obnovit
+  const nova = z ? adresaZaznamu(z) : `#${jmenoRezimu}`;
+  if (nova !== (location.hash || '#embarga')) history.replaceState(null, '', nova);
+}
+
+/** Nastaví filtry tak, aby v nich byl záznam z odkazu. */
+function pripravCil() {
+  ['f-klub', 'f-sport', 'f-text'].forEach((id) => { $(id).value = ''; });
+  if (jmenoRezimu !== 'archiv') return;
+  $('f-rok').value = `${cil.rok}-${cil.rok}`;
+  if (!$('f-rok').value) $('f-rok').value = rezim.vse;
+}
+
+/** Po načtení dat otevře záznam z odkazu. Když ve zvoleném období není, zkusí všechna. */
+function otevriCil() {
+  if (!cil) return;
+  const { id } = cil;
+  if (zobrazena.some((z) => z.id === id)) {
+    vyberZeSeznamu(id);
+    oznacRadek(true);
+  } else if ($('f-rok').value !== rezim.vse) {
+    $('f-rok').value = rezim.vse;
+    nacti();
+  } else {
+    cil = null;
+    zapisAdresu(null);
+    $('pocet').textContent = 'Záznam z odkazu se nenašel.';
+  }
+}
+
+function tlacitkoSdilet(z) {
+  const b = prvek('button', 'Sdílet odkaz', { type: 'button', className: 'jako-odkaz' });
+  b.addEventListener('click', async () => {
+    const url = location.origin + location.pathname + adresaZaznamu(z);
+    try {
+      // Na mobilu nabídka sdílení, na počítači schránka.
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+        await navigator.share({ title: z.nazev, url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      b.textContent = 'Odkaz zkopírován';
+      setTimeout(() => { b.textContent = 'Sdílet odkaz'; }, 2000);
+    } catch (chyba) {
+      if (chyba.name !== 'AbortError') window.prompt('Zkopírujte odkaz:', url); // AbortError: uživatel sdílení zavřel
+    }
+  });
+  return b;
+}
+
 /* ---------- Start ---------- */
 
 function zvolRezim() {
-  const nove = { '#archiv': 'archiv', '#doma': 'doma' }[location.hash] || 'embarga';
-  if (nove === jmenoRezimu) return;
-  jmenoRezimu = nove;
+  const [, jmeno, ...cisla] = location.hash.match(/^#(embarga|archiv|doma)(?:\/(\d+))?(?:\/(\d+))?$/) || [];
+  const nove = jmeno || 'embarga';
+  const id = Number(cisla[1] || cisla[0]);
+  cil = id ? { id, rok: cisla[1] ? Number(cisla[0]) : 0 } : null;
+  if (nove === jmenoRezimu) {
+    zrusVyber();
+    zvyrazni();
+    oznacRadek(false);
+    if (cil) {
+      pripravCil();
+      nacti();
+    }
+    return;
+  }  jmenoRezimu = nove;
   rezim = REZIMY[nove];
   razeni = { ...rezim.razeni };
   zrusVyber();
@@ -1097,6 +1188,7 @@ function zvolRezim() {
   $('prazdno').hidden = true;
   $('stari').textContent = '';
   naplnObdobi().catch(() => {}); // chybu stahování ohlásí nacti()
+  if (cil) pripravCil();
   nacti();
 }
 
