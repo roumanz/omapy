@@ -738,6 +738,25 @@ function podkladMapyCom() {
   return `https://api.mapy.com/v1/maptiles/outdoor/${dlazdice}/{z}/{x}/{y}?lang=cs&apikey=${encodeURIComponent(klic)}`;
 }
 
+/** Tlačítko s aktuální polohou. Poloha zůstává v prohlížeči, stránka ji nikam neposílá. */
+function pridejPolohu() {
+  const poloha = new maplibregl.GeolocateControl({
+    positionOptions: { enableHighAccuracy: true, timeout: 15000 },
+    fitBoundsOptions: { maxZoom: 14 },
+    trackUserLocation: true,
+  });
+  let casovac;
+  poloha.on('error', (chyba) => {
+    $('m-stav').textContent = chyba.code === 1
+      ? 'Poloha je zakázaná. Povolte ji v nastavení prohlížeče a obnovte stránku.'
+      : 'Polohu se nepodařilo zjistit.';
+    clearTimeout(casovac);
+    casovac = setTimeout(() => { $('m-stav').textContent = ''; }, 6000);
+  });
+  poloha.on('geolocate', () => { $('m-stav').textContent = ''; });
+  mapa.addControl(poloha);
+}
+
 function pripravMapu() {
   const cuzk = (sluzba) => `https://ags.cuzk.gov.cz/arcgis1/rest/services/${sluzba}/MapServer/tile/{z}/{y}/{x}`;
   const zdrojCuzk = '© <a href="https://cuzk.gov.cz/">ČÚZK</a>';
@@ -763,6 +782,12 @@ function pripravMapu() {
     bounds: CR,
     dragRotate: false,
     pitchWithRotate: false,
+    locale: {
+      'NavigationControl.ZoomIn': 'Přiblížit',
+      'NavigationControl.ZoomOut': 'Oddálit',
+      'GeolocateControl.FindMyLocation': 'Moje poloha',
+      'GeolocateControl.LocationNotAvailable': 'Poloha není dostupná',
+    },
     style: {
       version: 8,
       sources: zdroje,
@@ -774,6 +799,7 @@ function pripravMapu() {
   mapa.touchZoomRotate.disableRotation();
   mapa.addControl(new maplibregl.NavigationControl({ showCompass: false }));
   mapa.addControl(new maplibregl.ScaleControl());
+  pridejPolohu();
 
   // Událost load by čekala i na dlaždice podkladu a pomalý podklad by zdržel embarga.
   mapa.once('style.load', () => {

@@ -116,11 +116,12 @@ a { color: #1b5fae; }
 #p-plocha { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #e6eae7; cursor: grab; touch-action: none; user-select: none; }
 #p-plocha:active { cursor: grabbing; }
 #p-plocha img { position: absolute; top: 0; left: 0; max-width: none; transform-origin: 0 0; }
-#p-stav { position: absolute; left: 16px; bottom: 16px; padding: 6px 10px; border-radius: 5px; background: #fff; pointer-events: none; }
-#p-stav:empty { display: none; }
+#p-stav, #m-stav { position: absolute; left: 16px; bottom: 16px; padding: 6px 10px; border-radius: 5px; background: #fff; pointer-events: none; }
+#p-stav:empty, #m-stav:empty { display: none; }
 
 #mapa { position: relative; min-height: 0; }
 #logo-mapy { position: absolute; z-index: 2; left: 10px; bottom: 40px; line-height: 0; }
+#m-stav { z-index: 2; top: 56px; left: 10px; bottom: auto; max-width: calc(100% - 70px); box-shadow: 0 0 0 1px var(--linka); }
 #podklad { position: absolute; z-index: 2; top: 10px; left: 10px; font-size: 0; }
 .jen-mobil { display: none; margin-top: 8px; }
 .popup-pocet { margin-bottom: 8px; color: var(--tlumeny); }
