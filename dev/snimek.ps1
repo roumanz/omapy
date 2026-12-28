@@ -73,7 +73,8 @@ function Save-Doma {
     $archives = @(
         @('martijan', 'Martijan', 'https://martijan.cz/maps/', 'martijan', 100000000),
         @('hnizdil', "Hn$([char]0xED)zdil", 'https://hnizdil.pf.ujep.cz/', 'hnizdil', 101000000),
-        @('fyzio', 'Fyzio Liberec', 'https://www.fyzio-liberec.cz/doma/', 'Marek', 102000000)
+        @('fyzio', 'Fyzio Liberec', 'https://www.fyzio-liberec.cz/doma/', 'Marek', 102000000),
+        @('omap', 'O-map', 'https://mapy.rouman.eu/', 'romanz', 103000000)
     )
     foreach ($a in $archives) {
         $wc = New-Object Net.WebClient

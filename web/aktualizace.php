@@ -27,6 +27,7 @@ const DOMA = [
     'martijan' => ['Martijan', 'https://martijan.cz/maps/', 'martijan', 100000000],
     'hnizdil' => ['Hnízdil', 'https://hnizdil.pf.ujep.cz/', 'hnizdil', 101000000],
     'fyzio' => ['Fyzio Liberec', 'https://www.fyzio-liberec.cz/doma/', 'Marek', 102000000],
+    'omap' => ['O-map', 'https://mapy.rouman.eu/', 'romanz', 103000000],
 ];
 const CESKO = [12.0, 48.5, 18.95, 51.1]; // západ, jih, východ, sever
 

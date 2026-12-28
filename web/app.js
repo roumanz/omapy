@@ -13,7 +13,7 @@ const BARVY = { aktualni: '#c62828', mapa: '#7a1fa2', doma: '#00796b', stare: '#
 const OKRAJ = 0.05; // mapa s menším překryvem zasahuje do embarga jen okrajem
 
 // Osobní archivy DOMA, stejný seznam je v aktualizace.php.
-const SOUBORY_DOMA = ['doma-martijan', 'doma-hnizdil', 'doma-fyzio'];
+const SOUBORY_DOMA = ['doma-martijan', 'doma-hnizdil', 'doma-fyzio', 'doma-omap'];
 
 // Soubory archivu: [název, od roku, do roku]. Stejné dělení je v aktualizace.php.
 const SOUBORY_ARCHIVU = [
@@ -115,7 +115,7 @@ REZIMY.doma = {
   sloupce: [
     { klic: 'datum', nadpis: 'Datum', obsah: (z) => datum(z.datum) },
     { klic: 'nazev', nadpis: 'Mapa' },
-    { klic: 'archiv', nadpis: 'Archiv' },
+    { klic: 'archiv', nadpis: 'Archiv', obsah: (z) => z.archiv.replace('-', '\u2011') },
     { nadpis: 'Odkaz', obsah: (z) => odkaz('Otevřít', z.odkaz) },
   ],
   popis: (z) => [`Datum: ${datum(z.datum)}`, z.misto && `Místo: ${z.misto}`, `Osobní archiv: ${z.archiv}`].filter(Boolean),
