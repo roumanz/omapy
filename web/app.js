@@ -659,9 +659,12 @@ function pripravMapu() {
   const mapyCom = podkladMapyCom();
   if (mapyCom) zdroje.mapycom = rastr(mapyCom, 18, '<a href="https://api.mapy.com/copyright">© Seznam.cz a.s. a další</a>');
   const podklady = Object.keys(zdroje);
-  // Podmínky Mapy.com vyžadují nad mapou viditelné logo.
-  const ukazLogo = () => { $('logo-mapy').hidden = $('f-podklad').value !== 'mapycom'; };
-  ukazLogo();
+  const zvolPodklad = () => {
+    const zvoleny = $('f-podklad').value;
+    $('logo-mapy').hidden = zvoleny !== 'mapycom'; // podmínky Mapy.com vyžadují nad mapou viditelné logo
+    // Než je styl připravený, změnit ho nejde. Volba se pak použije hned po jeho načtení.
+    if (mapaHotova) podklady.forEach((id) => mapa.setLayoutProperty(id, 'visibility', id === zvoleny ? 'visible' : 'none'));
+  };
 
   mapa = new maplibregl.Map({
     container: 'mapa',
@@ -680,7 +683,8 @@ function pripravMapu() {
   mapa.addControl(new maplibregl.NavigationControl({ showCompass: false }));
   mapa.addControl(new maplibregl.ScaleControl());
 
-  mapa.on('load', () => {
+  // Událost load by čekala i na dlaždice podkladu a pomalý podklad by zdržel embarga.
+  mapa.once('style.load', () => {
     const barva = ['match', ['get', 'typ'], 'aktualni', BARVY.aktualni, 'mapa', BARVY.mapa, BARVY.stare];
     const prazdne = { type: 'FeatureCollection', features: [] };
     mapa.addSource('plochy', { type: 'geojson', data: prazdne });
@@ -719,6 +723,7 @@ function pripravMapu() {
       },
     });
     mapaHotova = true;
+    zvolPodklad();
     vykresliMapu();
   });
 
@@ -750,11 +755,7 @@ function pripravMapu() {
     mapa.on('mouseleave', v, () => { mapa.getCanvas().style.cursor = ''; });
   });
 
-  $('f-podklad').addEventListener('change', (ev) => {
-    podklady.forEach((id) =>
-      mapa.setLayoutProperty(id, 'visibility', id === ev.target.value ? 'visible' : 'none'));
-    ukazLogo();
-  });
+  $('f-podklad').addEventListener('change', zvolPodklad);
 }
 
 /* ---------- CSV ---------- */
