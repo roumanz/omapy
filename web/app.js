@@ -1168,7 +1168,7 @@ function zvolRezim() {
   rezim = REZIMY[nove];
   razeni = { ...rezim.razeni };
   zrusVyber();
-  document.querySelectorAll('nav a').forEach((a) => {
+  document.querySelectorAll('header nav a').forEach((a) => {
     if (a.hash === `#${nove}`) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   });
