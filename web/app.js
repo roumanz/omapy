@@ -29,6 +29,7 @@ const bezDiakritiky = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCa
 
 const datum = (iso) => (iso ? iso.split('-').reverse().map(Number).join('. ') : 'bez data');
 const jeAktualni = (e) => e.do !== null && e.do >= dnes;
+const plochaKm = (m) => (m.plocha ? `${m.plocha.toLocaleString('cs-CZ')} km²` : '');
 const meritko = (m) => (m.meritko ? `1 : ${m.meritko.toLocaleString('cs-CZ')}` : '');
 const odkazPortal = (z) => `${PORTAL}/cs/maps/${z.id}/fusion`;
 const odkazNahled = (m) => (m.nahled ? `${PORTAL}/data/jpg/${encodeURIComponent(m.nahled)}.jpg` : '');
@@ -64,7 +65,7 @@ const REZIMY = {
   embarga: {
     klic: 'embarga',
     pocet: (n) => sklonuj(n, 'embargo', 'embarga', 'embarg'),
-    hledat: 'Hledat závod',
+    hledat: 'Název závodu',
     razeni: { podle: 'do', smer: 1 },
     varovatPoDnech: 3,
     sport: null, // embarga jsou jen na pěší OB, údaj z portálu nic neříká
@@ -87,7 +88,7 @@ const REZIMY = {
   archiv: {
     klic: 'mapy',
     pocet: (n) => sklonuj(n, 'mapa', 'mapy', 'map'),
-    hledat: 'Hledat mapu',
+    hledat: 'Název, místo, vydavatel',
     razeni: { podle: 'rok', smer: -1 },
     varovatPoDnech: 10,
     sport: (z) => SPORTY[z.sport] || z.sport || 'Neurčeno',
@@ -106,11 +107,17 @@ const REZIMY = {
       { klic: 'klub', nadpis: 'Klub' },
       { nadpis: 'Náhled', obsah: (z) => odkazObrazek('Náhled', z) },
     ],
-    popis: (z) => [[`Rok: ${z.rok}`, meritko(z) && `měřítko ${meritko(z)}`].filter(Boolean).join(', ')],
+    podNazvem: (z) => [z.misto, plochaKm(z)].filter(Boolean).join(', '),
+    popis: (z) => [
+      [`Rok: ${z.rok}`, meritko(z) && `měřítko ${meritko(z)}`, plochaKm(z) && `plocha ${plochaKm(z)}`].filter(Boolean).join(', '),
+      z.misto && `Místo: ${z.misto}`,
+      z.vydavatel && `Vydavatel: ${z.vydavatel}`,
+    ].filter(Boolean),
     csv: {
       soubor: 'archiv-map.csv',
-      hlavicka: ['Rok', 'Mapa', 'Klub', 'Sport', 'Měřítko', 'Náhled', 'Odkaz'],
-      radek: (z) => [z.rok, z.nazev, z.klub, sport(z), z.meritko || '', odkazNahled(z), odkazPortal(z)],
+      hlavicka: ['Rok', 'Mapa', 'Místo', 'Klub', 'Vydavatel', 'Sport', 'Měřítko', 'Plocha (km²)', 'Číslo', 'Náhled', 'Odkaz'],
+      radek: (z) => [z.rok, z.nazev, z.misto, z.klub, z.vydavatel, sport(z), z.meritko || '',
+        z.plocha ? String(z.plocha).replace('.', ',') : '', z.id, odkazNahled(z), odkazPortal(z)],
     },
     vypln: 0.07,
   },
@@ -119,7 +126,7 @@ const REZIMY = {
 REZIMY.doma = {
   klic: 'doma',
   pocet: REZIMY.archiv.pocet,
-  hledat: 'Hledat mapu nebo místo',
+  hledat: 'Název nebo místo',
   razeni: { podle: 'datum', smer: -1 },
   varovatPoDnech: 21,
   skupina: 'archiv',
@@ -179,7 +186,7 @@ function doplnGeometrii(z) {
     if (y > s1) s1 = y;
   }
   z.meze = z.obrys.length ? [[z1, j1], [v1, s1]] : null;
-  z.hledani = bezDiakritiky(`${z.nazev} ${z.misto || ''}`);
+  z.hledani = bezDiakritiky(`${z.nazev} ${z.misto || ''} ${z.vydavatel || ''}`);
 }
 
 function stahni(soubor, klic) {
@@ -427,7 +434,7 @@ function filtruj() {
     rezim.odpovidaObdobi(z, obdobi) &&
     (!klub || skupina(z) === klub) &&
     (!sp || sport(z) === sp) &&
-    (!text || z.hledani.includes(text)));
+    (!text || z.hledani.includes(text) || String(z.id) === text)); // číslo mapy jen celé
 
   serad();
   if (vybrane !== null && !zobrazena.some((z) => z.id === vybrane)) zrusVyber();
@@ -476,6 +483,8 @@ function radek(z) {
     if (s.klic === 'nazev') {
       td.append(prvek('button', z.nazev, { type: 'button' }));
       if (!z.obrys.length) td.append(' (na portálu chybí obrys)');
+      const pod = druh(z).podNazvem?.(z);
+      if (pod) td.append(prvek('div', pod, { className: 'pod-nazvem' }));
     } else {
       td.append(s.obsah ? s.obsah(z) : z[s.klic] || '–');
     }
@@ -542,6 +551,7 @@ async function otevriDetail(embargo) {
     prvek('div', `Embargo do: ${datum(embargo.do)}`),
     prvek('div', klubASport(embargo)),
     odkaz('Záznam na portálu ČSOS', odkazPortal(embargo)),
+    stazeniObrysu(embargo),
   );
   vypisZavody(tento);
   $('d-seznam').replaceChildren();
@@ -639,7 +649,7 @@ function obsahPopupu(seznam) {
     const odkazy = prvek('div', undefined, { className: 'popup-odkazy' });
     if (obrazkyMapy(z).length) odkazy.append(odkazObrazek('Náhled mapy', z));
     odkazy.append(z.odkaz ? odkaz('Otevřít v osobním archivu', z.odkaz) : odkaz('Záznam na portálu ČSOS', odkazPortal(z)));
-    p.append(odkazy);
+    p.append(odkazy, stazeniObrysu(z));
     if (detail && z === detail.embargo) {
       // Na mobilu mapa zakrývá seznam, tlačítko k němu vrátí. Na počítači ho skrývá styl.
       const b = prvek('button', 'Mapy v tomto prostoru', { type: 'button', className: 'jen-mobil' });
@@ -982,10 +992,54 @@ function textCsv() {
     .map((r) => r.map(bunka).join(';')).join('\r\n');
 }
 
-function stahniCsv() {
-  const url = URL.createObjectURL(new Blob([textCsv()], { type: 'text/csv;charset=utf-8' }));
-  prvek('a', '', { href: url, download: rezim.csv.soubor }).click();
+function ulozSoubor(nazev, typ, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: typ }));
+  prvek('a', '', { href: url, download: nazev }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const stahniCsv = () => ulozSoubor(rezim.csv.soubor, 'text/csv;charset=utf-8', textCsv());
+
+/* ---------- Obrys jako GPX a GeoJSON ---------- */
+
+const rokZaznamu = (z) => String(z.rok || z.do || z.datum || '').slice(0, 4);
+
+function textGpx(z) {
+  const xml = (s) => s.replace(/[\u0000-\u001f]/g, ' ').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const body = z.obrys.map(([x, y]) => `      <trkpt lat="${y}" lon="${x}"/>`).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="omapy" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>${xml(z.nazev)}</name>
+    <desc>${xml(druh(z).popis(z).join(', '))}</desc>
+    <trkseg>
+${body}
+    </trkseg>
+  </trk>
+</gpx>
+`;
+}
+
+function textGeojson(z) {
+  const { obrys, meze, hledani, ...vlastnosti } = z;
+  return JSON.stringify({
+    type: 'FeatureCollection',
+    features: [{ type: 'Feature', properties: vlastnosti, geometry: { type: 'Polygon', coordinates: [obrys] } }],
+  });
+}
+
+/** Řádek s tlačítky na stažení obrysu, u záznamu bez obrysu prázdný. */
+function stazeniObrysu(z) {
+  const obal = prvek('div', undefined, { className: 'popup-odkazy' });
+  if (!z.meze) return obal;
+  const nazev = [...slova(z.nazev), rokZaznamu(z)].filter(Boolean).join('-') || `obrys-${z.id}`;
+  const tlacitko = (popis, pripona, typ, text) => {
+    const b = prvek('button', popis, { type: 'button', className: 'jako-odkaz' });
+    b.addEventListener('click', () => ulozSoubor(`obrys-${nazev}.${pripona}`, typ, text(z)));
+    return b;
+  };
+  obal.append('Stáhnout obrys:', tlacitko('GPX', 'gpx', 'application/gpx+xml', textGpx), tlacitko('GeoJSON', 'geojson', 'application/geo+json', textGeojson));
+  return obal;
 }
 
 /* ---------- Start ---------- */

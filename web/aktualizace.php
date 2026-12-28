@@ -180,7 +180,8 @@ function aktualizujEmbarga(array &$roky): int
 
 function aktualizujArchiv(string $nazev, int $od, int $do): int
 {
-    $sloupce = ['id', 'title', 'patron', 'year', 'scale', 'map_sport', 'has_jpg', 'preview_identifier', 'shape_kml'];
+    $sloupce = ['id', 'title', 'patron', 'year', 'scale', 'map_sport', 'has_jpg', 'preview_identifier',
+        'locality', 'issued_by', 'area_size', 'shape_kml'];
     $zaznamy = [];
     foreach (stahni($sloupce, VEREJNE . " AND year >= $od AND year <= $do") as $r) {
         $nahled = (string) ($r['preview_identifier'] ?? '');
@@ -192,6 +193,9 @@ function aktualizujArchiv(string $nazev, int $od, int $do): int
             'rok' => (int) $r['year'],
             'meritko' => (int) ($r['scale'] ?? 0),
             'nahled' => !empty($r['has_jpg']) && preg_match('/^[1-9]\d*[A-Za-z]?$/', $nahled) ? $nahled : null,
+            'misto' => trim((string) ($r['locality'] ?? ''), " \t\r\n-"), // pomlčka znamená nevyplněno
+            'vydavatel' => trim((string) ($r['issued_by'] ?? ''), " \t\r\n-"),
+            'plocha' => round((float) ($r['area_size'] ?? 0), 2), // km²
         ], (string) ($r['shape_kml'] ?? ''));
     }
     return uloz("archiv-$nazev.json", 'mapy', $zaznamy);
@@ -306,7 +310,9 @@ try {
 $stari = [];
 foreach (array_keys(OBDOBI) as $nazev) {
     $cesta = SLOZKA . "/archiv-$nazev.json";
-    $stari[$nazev] = is_file($cesta) ? (int) filemtime($cesta) : 0;
+    // Soubor bez míst je ze starší verze skriptu, stáhne se znovu hned.
+    $platny = is_file($cesta) && strpos((string) file_get_contents($cesta, false, null, 0, 2000), '"misto":') !== false;
+    $stari[$nazev] = $platny ? (int) filemtime($cesta) : 0;
 }
 asort($stari);
 $obnoveno = false;

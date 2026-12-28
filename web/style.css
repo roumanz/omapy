@@ -89,11 +89,13 @@ tbody tr.vybrany { background: var(--vyber); }
 tbody tr.stary td:first-child { color: var(--tlumeny); }
 td button { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; }
 
+.pod-nazvem { font-size: 13px; color: var(--tlumeny); }
+
 #prazdno { padding: 24px 16px; color: var(--tlumeny); }
 footer { padding: 8px 16px; font-size: 13px; color: var(--tlumeny); border-top: 1px solid var(--linka); }
 a { color: #1b5fae; }
 
-#b-novinky { padding: 0; border: 0; background: none; font: inherit; color: #1b5fae; text-decoration: underline; }
+#b-novinky, .jako-odkaz { padding: 0; border: 0; background: none; font: inherit; color: #1b5fae; text-decoration: underline; }
 
 #novinky { width: min(520px, calc(100vw - 32px)); max-height: 80dvh; padding: 18px 20px; border: 1px solid var(--linka); border-radius: 8px; color: var(--text); }
 #novinky::backdrop { background: rgb(0 0 0 / 35%); }

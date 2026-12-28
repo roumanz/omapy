@@ -7,7 +7,7 @@ Embargované prostory a archiv map pro orientační sporty v Česku na mapě i v
 ## Co umí
 
 - embarga: aktuální i starší, s datem, do kdy platí
-- archiv map ČSOS: obrysy, rok, měřítko a odkaz na náhled mapy na portálu
+- archiv map ČSOS: obrysy, rok, měřítko, místo, plocha a odkaz na náhled mapy na portálu
 - u každého embarga seznam archivních map, které v jeho prostoru leží
 - u embarga odkaz na závod v [ORISu](https://oris.ceskyorientak.cz/), i když má v ORISu jiný termín
 - přehled map z několika osobních archivů [DOMA](https://github.com/matstroeng/doma) s odkazem na originál
@@ -15,7 +15,8 @@ Embargované prostory a archiv map pro orientační sporty v Česku na mapě i v
 - mapa a seznam vedle sebe, na mobilu s přepínáním
 - blízká embarga se na mapě republiky slučují do koleček s počtem
 - kliknutí do mapy vypíše všechny mapy na daném místě
-- filtr podle období, klubu a názvu, v archivu i podle sportu
+- filtr podle období, klubu a názvu, v archivu i podle sportu, místa, vydavatele a čísla mapy
+- stažení obrysu embarga nebo mapy jako GPX a GeoJSON
 - topografický a letecký podklad ČÚZK nebo OpenStreetMap
 - export vyfiltrovaného seznamu do CSV
 
