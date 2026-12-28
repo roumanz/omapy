@@ -78,11 +78,30 @@
     </section>
   </main>
 
+  <dialog id="prohlizec" aria-labelledby="p-nazev">
+    <div class="p-lista">
+      <div class="p-text">
+        <strong id="p-nazev"></strong>
+        <div><span id="p-popis"></span> <span id="p-zdroj"></span></div>
+      </div>
+      <div class="p-tlacitka">
+        <button id="p-min" type="button" aria-label="Oddálit">−</button>
+        <button id="p-vic" type="button" aria-label="Přiblížit">+</button>
+        <button id="p-cela" type="button">Celá mapa</button>
+        <form method="dialog"><button>Zavřít</button></form>
+      </div>
+    </div>
+    <div id="p-plocha"></div>
+    <div id="p-stav" role="status"></div>
+  </dialog>
+
   <dialog id="novinky" aria-labelledby="n-nadpis">
     <form method="dialog"><button>Zavřít</button></form>
     <h2 id="n-nadpis">Co je nového</h2>
     <h3>28. 12. 2026</h3>
     <ul>
+      <li>Náhled mapy se otevírá přímo na stránce, kolečkem myši nebo prsty ho jde zvětšit a tažením posouvat. U osobních archivů se ukazuje mapa bez postupu, pokud ji archiv má.</li>
+      <li>Do koleček s počtem se slučují i mapy v obou archivech.</li>
       <li>Přibyly mapy z osobních archivů DOMA, v samostatné záložce i u embarg, v jejichž prostoru leží.</li>
       <li>Filtr klubů a sportů nabízí jen to, co ve zvoleném období opravdu je. U embarg filtr sportu zmizel, všechna jsou na pěší OB.</li>
       <li>Blízká embarga se na mapě republiky slučují do koleček s počtem. Kliknutím na embargo se mapa přiblíží na jeho obrys.</li>

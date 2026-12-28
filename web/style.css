@@ -41,7 +41,7 @@ nav a[aria-current] { color: var(--text); border-bottom-color: var(--akcent); }
 #filtry label { display: grid; gap: 2px; font-size: 13px; color: var(--tlumeny); }
 #filtry .siroky { flex: 1; max-width: 280px; }
 
-select, input, .lista button, #prepinac, #zpet, #novinky button, .jen-mobil {
+select, input, .lista button, #prepinac, #zpet, #novinky button, #prohlizec button, .jen-mobil {
   font: inherit;
   font-size: 15px;
   color: var(--text);
@@ -104,6 +104,19 @@ a { color: #1b5fae; }
 #novinky li + li { margin-top: 6px; }
 #novinky ul + h3 { margin-top: 16px; }
 
+#prohlizec { width: 100vw; height: 100dvh; max-width: none; max-height: none; padding: 0; border: 0; color: var(--text); }
+#prohlizec[open] { display: flex; flex-direction: column; }
+.p-lista { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 8px 16px; border-bottom: 1px solid var(--linka); }
+.p-text { min-width: 0; font-size: 13px; color: var(--tlumeny); }
+.p-text strong { font-size: 16px; color: var(--text); }
+.p-tlacitka { display: flex; gap: 6px; }
+.p-tlacitka button { min-width: 36px; white-space: nowrap; }
+#p-plocha { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #e6eae7; cursor: grab; touch-action: none; user-select: none; }
+#p-plocha:active { cursor: grabbing; }
+#p-plocha img { position: absolute; top: 0; left: 0; max-width: none; transform-origin: 0 0; }
+#p-stav { position: absolute; left: 16px; bottom: 16px; padding: 6px 10px; border-radius: 5px; background: #fff; pointer-events: none; }
+#p-stav:empty { display: none; }
+
 #mapa { position: relative; min-height: 0; }
 #logo-mapy { position: absolute; z-index: 2; left: 10px; bottom: 40px; line-height: 0; }
 #podklad { position: absolute; z-index: 2; top: 10px; left: 10px; font-size: 0; }
@@ -128,6 +141,10 @@ a { color: #1b5fae; }
   #obal-sport[hidden] + .siroky { grid-column: 1 / -1; }
   #filtry select { width: 100%; }
   select, input { font-size: 16px; }
+  .p-lista { flex-wrap: wrap; padding: 8px 12px; }
+  .p-text { flex-basis: 100%; }
+  .p-tlacitka { flex: 1; }
+  .p-tlacitka form { margin-left: auto; }
   main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   #panel, #mapa { grid-area: 1 / 1; }
   #panel { border: 0; background: #fff; z-index: 3; }

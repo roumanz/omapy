@@ -32,6 +32,10 @@ const jeAktualni = (e) => e.do !== null && e.do >= dnes;
 const meritko = (m) => (m.meritko ? `1 : ${m.meritko.toLocaleString('cs-CZ')}` : '');
 const odkazPortal = (z) => `${PORTAL}/cs/maps/${z.id}/fusion`;
 const odkazNahled = (m) => (m.nahled ? `${PORTAL}/data/jpg/${encodeURIComponent(m.nahled)}.jpg` : '');
+// DOMA ukládá obrázek mapy jako ID.jpg a variantu bez postupu jako ID.blank.jpg.
+const obrazekDoma = (z, pripona) => z.odkaz.replace(/show_map\.php\?.*?\bmap=(\d+).*$/, `map_images/$1${pripona}`);
+/** Adresy obrázku mapy v pořadí, v jakém se mají zkusit. */
+const obrazkyMapy = (z) => (z.odkaz ? [obrazekDoma(z, '.blank.jpg'), obrazekDoma(z, '.jpg')] : [odkazNahled(z)].filter(Boolean));
 const sklonuj = (n, jeden, dva, pet) => `${n.toLocaleString('cs-CZ')} ${n === 1 ? jeden : n >= 2 && n <= 4 ? dva : pet}`;
 
 function prvek(znacka, text, vlastnosti = {}) {
@@ -40,6 +44,19 @@ function prvek(znacka, text, vlastnosti = {}) {
   return Object.assign(el, vlastnosti);
 }
 const odkaz = (text, href) => prvek('a', text, { href, target: '_blank', rel: 'noopener' });
+
+/** Odkaz na obrázek mapy. Běžné kliknutí otevře prohlížeč map, s Ctrl nebo prostředním tlačítkem nová karta. */
+function odkazObrazek(text, z) {
+  const [adresa] = obrazkyMapy(z);
+  if (!adresa) return '–';
+  const a = odkaz(text, adresa);
+  a.addEventListener('click', (ev) => {
+    if (ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    ev.preventDefault();
+    otevriProhlizec(z);
+  });
+  return a;
+}
 
 /* ---------- Co se liší mezi embargy a archivem ---------- */
 
@@ -87,7 +104,7 @@ const REZIMY = {
       { klic: 'rok', nadpis: 'Rok' },
       { klic: 'nazev', nadpis: 'Mapa' },
       { klic: 'klub', nadpis: 'Klub' },
-      { nadpis: 'Náhled', obsah: (z) => (z.nahled ? odkaz('Náhled', odkazNahled(z)) : '–') },
+      { nadpis: 'Náhled', obsah: (z) => odkazObrazek('Náhled', z) },
     ],
     popis: (z) => [[`Rok: ${z.rok}`, meritko(z) && `měřítko ${meritko(z)}`].filter(Boolean).join(', ')],
     csv: {
@@ -116,7 +133,7 @@ REZIMY.doma = {
     { klic: 'datum', nadpis: 'Datum', obsah: (z) => datum(z.datum) },
     { klic: 'nazev', nadpis: 'Mapa' },
     { klic: 'archiv', nadpis: 'Archiv', obsah: (z) => z.archiv.replace('-', '\u2011') },
-    { nadpis: 'Odkaz', obsah: (z) => odkaz('Otevřít', z.odkaz) },
+    { nadpis: 'Náhled', obsah: (z) => odkazObrazek('Náhled', z) },
   ],
   popis: (z) => [`Datum: ${datum(z.datum)}`, z.misto && `Místo: ${z.misto}`, `Osobní archiv: ${z.archiv}`].filter(Boolean),
   csv: {
@@ -588,10 +605,7 @@ function vykresliMapu() {
   if (!mapaHotova) return;
   mapa.setPaintProperty('vypln', 'fill-opacity', rezim.vypln);
   mapa.getSource('plochy').setData(geojson(zobrazena, 'plocha'));
-  // Embarga se na mapě republiky shlukují, mapy z archivu zůstávají jako jednotlivé body.
-  const shlukovat = jmenoRezimu === 'embarga';
-  mapa.getSource('body').setData(geojson(shlukovat ? [] : zobrazena, 'bod'));
-  mapa.getSource('embarga').setData(geojson(shlukovat ? zobrazena : [], 'bod'));
+  mapa.getSource('body').setData(geojson(zobrazena, 'bod'));
   zvyrazni();
 }
 
@@ -623,7 +637,7 @@ function obsahPopupu(seznam) {
     druh(z).popis(z).forEach((t) => p.append(prvek('div', t)));
     p.append(prvek('div', klubASport(z)));
     const odkazy = prvek('div', undefined, { className: 'popup-odkazy' });
-    if (z.nahled) odkazy.append(odkaz('Náhled mapy', odkazNahled(z)));
+    if (obrazkyMapy(z).length) odkazy.append(odkazObrazek('Náhled mapy', z));
     odkazy.append(z.odkaz ? odkaz('Otevřít v osobním archivu', z.odkaz) : odkaz('Záznam na portálu ČSOS', odkazPortal(z)));
     p.append(odkazy);
     if (detail && z === detail.embargo) {
@@ -652,9 +666,9 @@ function ukazObrys(z, doOkenka = [z]) {
   ukazPopup([(z.meze[0][0] + z.meze[1][0]) / 2, z.meze[1][1]], doOkenka);
 }
 
-/** Přiblíží mapu tak, aby se shluk rozpadl a všechna jeho embarga byla vidět. */
+/** Přiblíží mapu tak, aby se shluk rozpadl a všechny jeho záznamy byly vidět. */
 async function rozbalShluk(shluk) {
-  const zdroj = mapa.getSource('embarga');
+  const zdroj = mapa.getSource('body');
   const { cluster_id: cislo, point_count: pocet } = shluk.properties;
   const [listy, zoom] = await Promise.all([zdroj.getClusterLeaves(cislo, pocet, 0), zdroj.getClusterExpansionZoom(cislo)]);
   const ids = new Set(listy.map((f) => f.properties.id));
@@ -669,7 +683,7 @@ async function rozbalShluk(shluk) {
 function obrazekShluku(id) {
   const [, typ, pocet] = id.split('-');
   const pomer = 2;
-  const prumer = (pocet.length > 2 ? 44 : pocet.length > 1 ? 36 : 30) * pomer;
+  const prumer = (pocet.length > 3 ? 54 : pocet.length > 2 ? 44 : pocet.length > 1 ? 36 : 30) * pomer;
   const platno = prvek('canvas', undefined, { width: prumer, height: prumer });
   const c = platno.getContext('2d');
   c.beginPath();
@@ -756,12 +770,12 @@ function pripravMapu() {
     const barva = ['match', ['get', 'typ'], 'aktualni', BARVY.aktualni, 'mapa', BARVY.mapa, 'doma', BARVY.doma, BARVY.stare];
     const prazdne = { type: 'FeatureCollection', features: [] };
     mapa.addSource('plochy', { type: 'geojson', data: prazdne });
-    mapa.addSource('body', { type: 'geojson', data: prazdne });
     mapa.addSource('prekryv', { type: 'geojson', data: prazdne });
-    mapa.addSource('embarga', {
+    const kolik = (typ) => ['+', ['case', ['==', ['get', 'typ'], typ], 1, 0]];
+    mapa.addSource('body', {
       type: 'geojson', data: prazdne,
       cluster: true, clusterRadius: 45, clusterMaxZoom: ZOOM_OBRYSU - 1,
-      clusterProperties: { aktualnich: ['+', ['case', ['==', ['get', 'typ'], 'aktualni'], 1, 0]] },
+      clusterProperties: { aktualni: kolik('aktualni'), mapa: kolik('mapa'), doma: kolik('doma') },
     });
     mapa.addLayer({ id: 'prekryv-vypln', type: 'fill', source: 'prekryv', paint: { 'fill-color': barva, 'fill-opacity': 0.04 } });
     mapa.addLayer({ id: 'prekryv-obrys', type: 'line', source: 'prekryv', paint: { 'line-color': barva, 'line-width': 1.2 } });
@@ -774,19 +788,16 @@ function pripravMapu() {
     mapa.addLayer({ id: 'prekryv-vyber', type: 'line', source: 'prekryv', filter: ['==', ['get', 'id'], -1], paint: { 'line-color': barva, 'line-width': 4 } });
     // Při pohledu na celou republiku jsou plochy příliš malé, proto je doplní body.
     mapa.addLayer({
-      id: 'tecky', type: 'circle', source: 'body', maxzoom: ZOOM_OBRYSU,
-      paint: { 'circle-color': barva, 'circle-stroke-color': '#fff', 'circle-radius': 2.8, 'circle-stroke-width': 0.4 },
-    });
-    mapa.addLayer({
-      id: 'tecky-embarga', type: 'circle', source: 'embarga', maxzoom: ZOOM_OBRYSU, filter: ['!', ['has', 'point_count']],
+      id: 'tecky', type: 'circle', source: 'body', maxzoom: ZOOM_OBRYSU, filter: ['!', ['has', 'point_count']],
       paint: { 'circle-color': barva, 'circle-stroke-color': '#fff', 'circle-radius': 7, 'circle-stroke-width': 1.5 },
     });
     mapa.on('styleimagemissing', (ev) => { if (ev.id.startsWith('shluk-')) obrazekShluku(ev.id); });
-    // Shluk je červený, když je v něm aspoň jedno aktuální embargo.
+    // Shluk embarg je červený, když je v něm aspoň jedno aktuální. Mapy mají barvu svého archivu.
+    const barvaShluku = ['case', ...['aktualni', 'mapa', 'doma'].flatMap((typ) => [['>', ['get', typ], 0], typ]), 'stare'];
     mapa.addLayer({
-      id: 'shluky', type: 'symbol', source: 'embarga', maxzoom: ZOOM_OBRYSU, filter: ['has', 'point_count'],
+      id: 'shluky', type: 'symbol', source: 'body', maxzoom: ZOOM_OBRYSU, filter: ['has', 'point_count'],
       layout: {
-        'icon-image': ['concat', 'shluk-', ['case', ['>', ['get', 'aktualnich'], 0], 'aktualni', 'stare'], '-', ['to-string', ['get', 'point_count']]],
+        'icon-image': ['concat', 'shluk-', barvaShluku, '-', ['to-string', ['get', 'point_count']]],
         'icon-allow-overlap': true,
       },
     });
@@ -795,7 +806,7 @@ function pripravMapu() {
     vykresliMapu();
   });
 
-  const klikaci = ['vypln', 'tecky', 'tecky-embarga', 'prekryv-vypln'];
+  const klikaci = ['vypln', 'tecky', 'prekryv-vypln'];
   mapa.on('click', (ev) => {
     if (!mapaHotova) return;
     const [shluk] = mapa.queryRenderedFeatures(ev.point, { layers: ['shluky'] });
@@ -824,6 +835,139 @@ function pripravMapu() {
   });
 
   $('f-podklad').addEventListener('change', zvolPodklad);
+}
+
+/* ---------- Prohlížeč map ---------- */
+
+// Obrázek leží v levém horním rohu plochy, pohled ho posouvá o x, y a zvětšuje měřítkem m.
+const pohled = { x: 0, y: 0, m: 1, cely: 1 };
+const prsty = new Map(); // právě stisknuté ukazatele
+let obrazek = null;
+
+function kresliPohled() {
+  if (obrazek) obrazek.style.transform = `translate(${pohled.x}px, ${pohled.y}px) scale(${pohled.m})`;
+}
+
+/** Nedovolí mapu odtáhnout z plochy. Rozměr, který se do plochy vejde celý, vystředí. */
+function srovnejPohled() {
+  const { clientWidth: sirka, clientHeight: vyska } = $('p-plocha');
+  const osa = (poloha, velikost, misto) => (velikost <= misto ? (misto - velikost) / 2 : Math.min(0, Math.max(misto - velikost, poloha)));
+  pohled.x = osa(pohled.x, obrazek.naturalWidth * pohled.m, sirka);
+  pohled.y = osa(pohled.y, obrazek.naturalHeight * pohled.m, vyska);
+  kresliPohled();
+}
+
+function ukazCelou() {
+  if (!obrazek) return;
+  const { clientWidth: sirka, clientHeight: vyska } = $('p-plocha');
+  pohled.cely = Math.min(sirka / obrazek.naturalWidth, vyska / obrazek.naturalHeight, 1);
+  pohled.m = pohled.cely;
+  srovnejPohled();
+}
+
+/** Změní zvětšení tak, aby místo na souřadnicích plochy zůstalo na svém místě. */
+function zvetsi(nasobek, x = $('p-plocha').clientWidth / 2, y = $('p-plocha').clientHeight / 2) {
+  if (!obrazek) return;
+  const m = Math.min(Math.max(pohled.m * nasobek, pohled.cely), Math.max(4, pohled.cely * 4));
+  pohled.x = x - (x - pohled.x) * (m / pohled.m);
+  pohled.y = y - (y - pohled.y) * (m / pohled.m);
+  pohled.m = m;
+  srovnejPohled();
+}
+
+function otevriProhlizec(z) {
+  const adresy = obrazkyMapy(z);
+  $('p-nazev').textContent = z.nazev;
+  $('p-popis').textContent = druh(z).popis(z).join(', ');
+  $('p-zdroj').replaceChildren(z.odkaz ? odkaz('Otevřít v osobním archivu', z.odkaz) : odkaz('Záznam na portálu ČSOS', odkazPortal(z)));
+  obrazek = null;
+  prsty.clear();
+  $('prohlizec').showModal();
+
+  const zkus = (poradi) => {
+    const img = prvek('img', undefined, { alt: `Mapa ${z.nazev}`, draggable: false, referrerPolicy: 'no-referrer' });
+    const plati = () => img.isConnected; // mezitím mohl uživatel okno zavřít nebo otevřít jinou mapu
+    img.addEventListener('load', () => {
+      if (!plati()) return;
+      obrazek = img;
+      img.style.visibility = '';
+      $('p-stav').textContent = z.odkaz && poradi > 0 ? 'Verzi bez postupu tento archiv nemá.' : '';
+      ukazCelou();
+    });
+    img.addEventListener('error', () => {
+      if (!plati()) return;
+      if (poradi + 1 < adresy.length) zkus(poradi + 1);
+      else $('p-stav').textContent = 'Obrázek mapy se nepodařilo načíst.';
+    });
+    img.style.visibility = 'hidden';
+    $('p-stav').textContent = 'Načítám mapu…';
+    $('p-plocha').replaceChildren(img);
+    img.src = adresy[poradi];
+  };
+  zkus(0);
+}
+
+function ovladaniProhlizece() {
+  const plocha = $('p-plocha');
+  const misto = (ev) => {
+    const r = plocha.getBoundingClientRect();
+    return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+  };
+  const stred = () => {
+    const [a, b = a] = [...prsty.values()];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, rozestup: Math.hypot(a.x - b.x, a.y - b.y) };
+  };
+
+  plocha.addEventListener('wheel', (ev) => {
+    ev.preventDefault();
+    const { x, y } = misto(ev);
+    const posun = ev.deltaY * (ev.deltaMode === 1 ? 33 : 1); // Firefox posílá řádky místo bodů
+    zvetsi(Math.exp(-Math.max(-300, Math.min(300, posun)) * 0.002), x, y);
+  }, { passive: false });
+  plocha.addEventListener('dblclick', (ev) => {
+    const { x, y } = misto(ev);
+    zvetsi(2, x, y);
+  });
+  plocha.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== 0) return;
+    plocha.setPointerCapture(ev.pointerId);
+    prsty.set(ev.pointerId, misto(ev));
+  });
+  plocha.addEventListener('pointermove', (ev) => {
+    if (!prsty.has(ev.pointerId)) return;
+    const pred = stred();
+    prsty.set(ev.pointerId, misto(ev));
+    if (!obrazek) return;
+    const po = stred();
+    pohled.x += po.x - pred.x;
+    pohled.y += po.y - pred.y;
+    if (pred.rozestup && po.rozestup) zvetsi(po.rozestup / pred.rozestup, po.x, po.y);
+    else srovnejPohled();
+  });
+  ['pointerup', 'pointercancel'].forEach((u) => plocha.addEventListener(u, (ev) => prsty.delete(ev.pointerId)));
+
+  $('p-vic').addEventListener('click', () => zvetsi(1.5));
+  $('p-min').addEventListener('click', () => zvetsi(1 / 1.5));
+  $('p-cela').addEventListener('click', ukazCelou);
+  $('prohlizec').addEventListener('keydown', (ev) => {
+    if (ev.key === '+') zvetsi(1.5);
+    else if (ev.key === '-') zvetsi(1 / 1.5);
+    else if (ev.key === '0') ukazCelou();
+  });
+  $('prohlizec').addEventListener('close', () => {
+    if ($('prohlizec').open) return; // událost chodí se zpožděním, okno už může ukazovat další mapu
+    obrazek = null;
+    plocha.replaceChildren(); // zastaví i nedokončené stahování
+  });
+  window.addEventListener('resize', () => {
+    if (!obrazek) return;
+    const { x, y, m, cely } = pohled;
+    ukazCelou();
+    if (m <= cely) return;
+    // Zvětšená mapa zůstane, jak je. Na mobilu mění velikost okna i schování adresního řádku.
+    Object.assign(pohled, { x, y, m: Math.max(m, pohled.cely) });
+    srovnejPohled();
+  });
 }
 
 /* ---------- CSV ---------- */
@@ -908,6 +1052,7 @@ function ovladani() {
 }
 
 ovladani();
+ovladaniProhlizece();
 // Seznam musí fungovat, i když se mapa nespustí (třeba bez WebGL).
 try {
   pripravMapu();
