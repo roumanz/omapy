@@ -55,6 +55,7 @@ Workflow `.github/workflows/nasazeni.yml` po každé změně složky `web` ve v�
 - `FTP_SERVER`: adresa FTP serveru bez `ftp://`
 - `FTP_LOGIN` a `FTP_HESLO`: ideálně samostatný účet, který vidí jen do složky s webem
 - `MAPY_COM_KLIC`: klíč k Mapy.com, nepovinný
+
 ## Spuštění na vlastním počítači (Windows)
 
 PHP není potřeba. První příkaz stáhne data, druhý spustí web na http://localhost:8123/.
@@ -69,6 +70,10 @@ powershell -ExecutionPolicy Bypass -File dev/server.ps1
 Repozitář neobsahuje žádná stažená data a web nekopíruje obrazy map, jen odkazuje na náhledy na portálu. Práva k mapám mají jejich vydavatelé. Embarga a archiv spravuje Český svaz orientačních sportů a závazné jsou jen údaje na jeho [mapovém portálu](https://mapy.ceskyorientak.cz/). Tento projekt není oficiální službou ČSOS.
 
 Mapové podklady: © ČÚZK, © přispěvatelé OpenStreetMap, případně © Seznam.cz a.s. a další.
+
+## Změny
+
+Co kdy přibylo, je v [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 

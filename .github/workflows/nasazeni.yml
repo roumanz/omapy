@@ -50,7 +50,7 @@ jobs:
           uvozovky() { local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; }
           # index.html jde poslední, aby neodkazoval na soubory, které na hostingu ještě nejsou.
           for soubor in maplibre-gl-4.7.1.js maplibre-gl-4.7.1.css maplibre-gl-LICENSE.txt \
-                        app.js style.css nastaveni.js aktualizace.php index.html; do
+                        favicon.ico favicon.svg apple-touch-icon.png app.js style.css nastaveni.js aktualizace.php index.html; do
             # Přihlášení jde přes standardní vstup, aby nebylo vidět v seznamu procesů.
             printf 'user = "%s:%s"\n' "$(uvozovky "$FTP_LOGIN")" "$(uvozovky "$FTP_HESLO")" |
               curl --config - --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 60 \

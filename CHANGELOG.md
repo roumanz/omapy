@@ -1,0 +1,25 @@
+# Změny
+
+## 29. 12. 2026
+- Celý archiv O-map včetně zahraničních map.
+- Vlastní ikona webu a odkaz na Mapařinu v horní liště.
+
+## 28. 12. 2026
+- Nová záložka s mapami z osobních archivů DOMA, mapy se ukazují i u embarg.
+- Osobní archiv O-map.
+- Hledání v archivu podle místa, vydavatele a čísla mapy.
+- Stažení obrysu embarga nebo mapy jako GPX a GeoJSON.
+- Prohlížeč náhledů se zvětšováním a slučování blízkých map do koleček.
+- Aktuální poloha na mapě.
+- Odkaz přímo na konkrétní embargo nebo mapu.
+- Embarga se ukážou hned, nečekají na načtení podkladu. Knihovna mapy je přímo v projektu.
+- Datum u přehledu novinek.
+- Společný vzhled nástrojů O-Tools.
+- Automatické nasazení z GitHubu.
+
+## 27. 12. 2026
+- První verze: embarga pro orientační sporty na mapě a v seznamu.
+- Archiv map ČSOS s obrysy, filtry a odkazem na náhled, u embarga i mapy, které leží v jeho prostoru.
+- Odkaz na závod v ORISu, přehled novinek a volitelný podklad Mapy.com.
+- Slučování blízkých embarg do koleček a oprava posunutých souřadnic.
+- Filtry nabízejí jen kluby a sporty ze zvoleného období.
