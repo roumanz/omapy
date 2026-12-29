@@ -27,7 +27,7 @@ Embargované prostory a archiv map pro orientační sporty v Česku na mapě i v
 1. CRON pravidelně spouští `web/aktualizace.php`.
 2. Skript stáhne embarga z [mapového portálu ČSOS](https://mapy.ceskyorientak.cz/) do `web/data/embarga.json`. Archiv je rozdělený podle období do souborů `web/data/archiv-RRRR.json` a při každém spuštění se obnoví nejvýš jedno období starší než 3 dny.
 3. Z ORISu stáhne celostátní závody pro roky, ve kterých jsou embarga, do `web/data/zavody-RRRR.json`. Embargo se závodem páruje prohlížeč podle klubu, data, sportu a názvu, společné číslo závodu totiž neexistuje.
-4. Z osobních archivů DOMA stáhne přehled map v Česku do `web/data/doma-*.json`: název, místo, datum, obrys a odkaz. Časy, trasy ani obrazy map nestahuje. Každý archiv obnovuje jednou za týden. Seznam archivů je v `aktualizace.php` a `app.js`.
+4. Z osobních archivů DOMA stáhne přehled map v Česku do `web/data/doma-*.json`: název, místo, datum, obrys a odkaz. Časy, trasy ani obrazy map nestahuje. Každý cizí archiv obnovuje jednou za týden. Z archivu O-map bere mapy všech uživatelů, i ty mimo Česko, a obnovuje ho při každém spuštění CRONu. Seznam archivů je v `aktualizace.php` a `app.js`.
 5. Stránka čte jen tyto soubory, takže návštěvníci portál nezatěžují. Z archivu si prohlížeč stáhne jen zvolené období.
 
 Když se stažení nepovede, zůstanou na webu poslední platná data. Skript se nespustí častěji než jednou za 30 minut.

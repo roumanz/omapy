@@ -10,6 +10,7 @@ const DAVKA = 200; // kolik řádků seznamu se vykreslí najednou
 const MAX_V_POPUPU = 40;
 const ZOOM_OBRYSU = 10; // od tohoto přiblížení stačí obrysy, body a shluky zmizí
 const BARVY = { aktualni: '#c62828', mapa: '#7a1fa2', doma: '#00796b', stare: '#5b665f' };
+const CESKO = [12.0, 48.5, 18.95, 51.1]; // západ, jih, východ, sever; za hranicemi podklady ČÚZK nejsou
 const OKRAJ = 0.05; // mapa s menším překryvem zasahuje do embarga jen okrajem
 
 // Osobní archivy DOMA, stejný seznam je v aktualizace.php.
@@ -131,7 +132,7 @@ REZIMY.doma = {
   klic: 'doma',
   vse: '',
   pocet: REZIMY.archiv.pocet,
-  hledat: 'Název nebo místo',
+  hledat: 'Název, místo nebo závodník',
   razeni: { podle: 'datum', smer: -1 },
   varovatPoDnech: 21,
   skupina: 'archiv',
@@ -147,11 +148,11 @@ REZIMY.doma = {
     { klic: 'archiv', nadpis: 'Archiv', obsah: (z) => z.archiv.replace('-', '\u2011') },
     { nadpis: 'Náhled', obsah: (z) => odkazObrazek('Náhled', z) },
   ],
-  popis: (z) => [`Datum: ${datum(z.datum)}`, z.misto && `Místo: ${z.misto}`, `Osobní archiv: ${z.archiv}`].filter(Boolean),
+  popis: (z) => [`Datum: ${datum(z.datum)}`, z.misto && `Místo: ${z.misto}`, `Osobní archiv: ${z.archiv}${z.autor ? `, ${z.autor}` : ''}`].filter(Boolean),
   csv: {
     soubor: 'osobni-archivy.csv',
-    hlavicka: ['Datum', 'Mapa', 'Místo', 'Archiv', 'Odkaz'],
-    radek: (z) => [z.datum, z.nazev, z.misto, z.archiv, z.odkaz],
+    hlavicka: ['Datum', 'Mapa', 'Místo', 'Archiv', 'Závodník', 'Odkaz'],
+    radek: (z) => [z.datum, z.nazev, z.misto, z.archiv, z.autor || '', z.odkaz],
   },
   vypln: 0.05,
 };
@@ -193,7 +194,7 @@ function doplnGeometrii(z) {
     if (y > s1) s1 = y;
   }
   z.meze = z.obrys.length ? [[z1, j1], [v1, s1]] : null;
-  z.hledani = bezDiakritiky(`${z.nazev} ${z.misto || ''} ${z.vydavatel || ''}`);
+  z.hledani = bezDiakritiky(`${z.nazev} ${z.misto || ''} ${z.vydavatel || ''} ${z.autor || ''}`);
 }
 
 function stahni(soubor, klic) {
@@ -685,6 +686,13 @@ function ukazPopup(poloha, seznam) {
 
 /** Přiblíží mapu na obrys záznamu a nad něj umístí okénko. */
 function ukazObrys(z, doOkenka = [z]) {
+  const [[z1, j1], [v1, s1]] = z.meze;
+  const podklad = $('f-podklad');
+  const mimoCesko = v1 < CESKO[0] || s1 < CESKO[1] || z1 > CESKO[2] || j1 > CESKO[3];
+  if (mimoCesko && ['ztm', 'orto'].includes(podklad.value)) {
+    podklad.value = 'osm';
+    podklad.dispatchEvent(new Event('change'));
+  }
   mapa.fitBounds(z.meze, { padding: 70, maxZoom: 14, duration: 700 });
   ukazPopup([(z.meze[0][0] + z.meze[1][0]) / 2, z.meze[1][1]], doOkenka);
 }
@@ -776,11 +784,11 @@ function pridejPolohu() {
 function pripravMapu() {
   const cuzk = (sluzba) => `https://ags.cuzk.gov.cz/arcgis1/rest/services/${sluzba}/MapServer/tile/{z}/{y}/{x}`;
   const zdrojCuzk = '© <a href="https://cuzk.gov.cz/">ČÚZK</a>';
-  const rastr = (url, maxzoom, attribution) => ({ type: 'raster', tiles: [url], tileSize: 256, maxzoom, attribution });
+  const rastr = (url, maxzoom, attribution, dalsi) => ({ type: 'raster', tiles: [url], tileSize: 256, maxzoom, attribution, ...dalsi });
 
   const zdroje = {
-    ztm: rastr(cuzk('ZTM_WM'), 17, zdrojCuzk),
-    orto: rastr(cuzk('ORTOFOTO_WM'), 18, zdrojCuzk),
+    ztm: rastr(cuzk('ZTM_WM'), 17, zdrojCuzk, { bounds: CESKO }),
+    orto: rastr(cuzk('ORTOFOTO_WM'), 18, zdrojCuzk, { bounds: CESKO }),
     osm: rastr('https://tile.openstreetmap.org/{z}/{x}/{y}.png', 19, '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'),
   };
   const mapyCom = podkladMapyCom();

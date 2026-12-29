@@ -74,26 +74,45 @@ function Save-Doma {
         @('martijan', 'Martijan', 'https://martijan.cz/maps/', 'martijan', 100000000),
         @('hnizdil', "Hn$([char]0xED)zdil", 'https://hnizdil.pf.ujep.cz/', 'hnizdil', 101000000),
         @('fyzio', 'Fyzio Liberec', 'https://www.fyzio-liberec.cz/doma/', 'Marek', 102000000),
-        @('omap', 'O-map', 'https://mapy.rouman.eu/', 'romanz', 103000000)
+        @('omap', 'O-map', 'https://mapy.rouman.eu/', '', 103000000) # no user = everyone, maps abroad included
     )
     foreach ($a in $archives) {
         $wc = New-Object Net.WebClient
         $wc.Encoding = [Text.Encoding]::UTF8
         $wc.Headers.Add('User-Agent', 'EmbargaBot/1.0')
-        $html = $wc.DownloadString("$($a[2])index.php?user=$($a[3])&categoryID=0&year=0&filter=&displayMode=overviewMap&lang=cs")
-        $from = $html.IndexOf('overviewMapData = ') + 18
-        if ($from -lt 18) { throw "No overview data: $($a[0])" }
-        $maps = $html.Substring($from, $html.IndexOf("`n", $from) - $from).Trim().TrimEnd(';') | ConvertFrom-Json
-        $items = foreach ($m in $maps) {
+        $whole = $a[3] -eq ''
+        $users = [ordered]@{}
+        if ($whole) {
+            foreach ($u in [regex]::Matches($wc.DownloadString("$($a[2])users.php?lang=cs"), '(?s)<a[^>]+href="index\.php\?user=([^"&]+)"[^>]*>(.*?)</a>')) {
+                $users[$u.Groups[1].Value] = [Net.WebUtility]::HtmlDecode(($u.Groups[2].Value -replace '<[^>]*>', '')).Trim()
+            }
+            if (-not $users.Count) { throw "No users: $($a[0])" }
+        } else { $users[$a[3]] = '' }
+        $items = foreach ($user in $users.Keys) {
+        $author = if ($users[$user]) { ',"autor":' + (Format-Text $users[$user]) } else { '' }
+        $wc.Headers.Set('User-Agent', 'EmbargaBot/1.0') # WebClient drops it after every request
+        $html = $wc.DownloadString("$($a[2])index.php?user=$user&categoryID=0&year=0&filter=&displayMode=overviewMap&lang=cs")
+        $json = [regex]::Match($html, '(?s)id="mapova-data"[^>]*>(.*?)</script>')
+        if ($json.Success) {
+            $maps = ($json.Groups[1].Value | ConvertFrom-Json).mapy
+        } elseif ($html.Contains('<p class="nic">')) {
+            continue # user without maps
+        } else {
+            $from = $html.IndexOf('overviewMapData = ') + 18
+            if ($from -lt 18) { throw "No overview data: $($a[0])" }
+            $maps = $html.Substring($from, $html.IndexOf("`n", $from) - $from).Trim().TrimEnd(';') | ConvertFrom-Json
+        }
+        foreach ($m in $maps) {
             $x = [double]::Parse($m.MapCenter.Longitude, $inv); $y = [double]::Parse($m.MapCenter.Latitude, $inv)
-            if ($x -lt 12.0 -or $x -gt 18.95 -or $y -lt 48.5 -or $y -gt 51.1 -or $m.Corners.Count -ne 4) { continue }
+            if ((-not $whole -and ($x -lt 12.0 -or $x -gt 18.95 -or $y -lt 48.5 -or $y -gt 51.1)) -or $m.Corners.Count -ne 4) { continue }
             $c = [regex]::Match($m.TooltipMarkup, '(?s)</div><div>(.*?)\s*\((\d\d?)\.\s?(\d\d?)\.\s?(\d{4})\)<br\s*/?>(.*?)<br')
             if (-not $c.Success) { continue }
             $text = { param($s) Format-Text ([Net.WebUtility]::HtmlDecode(($s -replace '<[^>]*>', ''))) }
             $kml = '<outerBoundaryIs><coordinates>' + (($m.Corners | ForEach-Object { "$($_.Longitude),$($_.Latitude)" }) -join ' ') + '</coordinates>'
             '{"id":' + ($a[4] + [int]$m.MapId) + ',"nazev":' + (& $text $c.Groups[1].Value) + ',"misto":' + (& $text $c.Groups[5].Value) +
                 ',"datum":"' + ('{0}-{1:00}-{2:00}' -f $c.Groups[4].Value, [int]$c.Groups[3].Value, [int]$c.Groups[2].Value) + '","archiv":' + (Format-Text $a[1]) +
-                ',"odkaz":"' + "$($a[2])show_map.php?user=$($a[3])&map=$($m.MapId)" + '","obrys":' + [Kml]::Outline($kml) + '}'
+                ',"odkaz":"' + "$($a[2])show_map.php?user=$user&map=$($m.MapId)" + '"' + $author + ',"obrys":' + [Kml]::Outline($kml) + '}'
+        }
         }
         Save-Data "doma-$($a[0]).json" 'doma' $items
     }

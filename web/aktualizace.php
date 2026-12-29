@@ -3,7 +3,7 @@
  * Stáhne data z mapového portálu ČSOS do složky data:
  *   - embarga.json při každém spuštění,
  *   - archiv-RRRR.json po obdobích, při každém spuštění nejvýš jedno zastaralé,
- *   - doma-*.json: přehled map z osobních archivů DOMA, při každém spuštění nejvýš jeden zastaralý,
+ *   - doma-*.json: přehled map z osobních archivů DOMA, při každém spuštění nejvýš jeden zastaralý cizí a k tomu archiv O-map,
  *   - zavody-RRRR.json: závody z ORISu pro roky, ve kterých jsou embarga.
  * Spouští ho CRON (stačí jednou za 12 hodin), lze ho otevřít i v prohlížeči.
  *
@@ -20,14 +20,16 @@ const ZAMEK = SLOZKA . '/aktualizace.lock';
 const MIN_ROZESTUP = 1800; // s; brání tomu, aby cizí návštěvy skriptu zatěžovaly portál
 const STARI_ARCHIVU = 3 * 86400; // s; mladší období se znovu nestahuje
 const STARI_DOMA = 7 * 86400; // s; mladší osobní archiv se znovu nestahuje
+const STARI_VLASTNIHO = 6 * 3600; // s; archiv O-map běží na stejném hostingu, obnovuje se při každém spuštění CRONu
 
 // Osobní archivy v aplikaci DOMA: soubor => [název na webu, adresa, uživatel, číselná řada]. Názvy souborů jsou i v app.js.
 // Číselná řada odlišuje mapy z různých archivů, na portálu ČSOS tak vysoká čísla nejsou.
+// Uživatel null znamená celý archiv: všechny uživatele a i mapy mimo Česko.
 const DOMA = [
     'martijan' => ['Martijan', 'https://martijan.cz/maps/', 'martijan', 100000000],
     'hnizdil' => ['Hnízdil', 'https://hnizdil.pf.ujep.cz/', 'hnizdil', 101000000],
     'fyzio' => ['Fyzio Liberec', 'https://www.fyzio-liberec.cz/doma/', 'Marek', 102000000],
-    'omap' => ['O-map', 'https://mapy.rouman.eu/', 'romanz', 103000000],
+    'omap' => ['O-map', 'https://mapy.rouman.eu/', null, 103000000],
 ];
 const CESKO = [12.0, 48.5, 18.95, 51.1]; // západ, jih, východ, sever
 
@@ -228,26 +230,74 @@ function aktualizujZavody(int $rok): int
     return uloz("zavody-$rok.json", 'zavody', $zaznamy, true);
 }
 
-/** Přehled map jednoho uživatele DOMA. Bere jen název, místo, datum a rohy mapy, ne časy ani trasy. */
-function aktualizujDoma(string $soubor): int
+/** Čistý text z kousku HTML. */
+function text(string $html): string
 {
-    [$archiv, $adresa, $uzivatel, $rada] = DOMA[$soubor];
-    // Přehledová mapa v DOMA má data o všech mapách v jednom řádku JavaScriptu.
+    return trim(html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+}
+
+/** Uživatelé archivu DOMA ze seznamu na úvodní stránce: přihlašovací jméno => jméno. */
+function uzivateleDoma(string $adresa): array
+{
+    preg_match_all('~<a[^>]+href="index\.php\?user=([^"&]+)"[^>]*>(.*?)</a>~su', stahniText($adresa . 'users.php?lang=cs'), $odkazy, PREG_SET_ORDER);
+    $uzivatele = [];
+    foreach ($odkazy as $o) {
+        $uzivatele[urldecode($o[1])] = text($o[2]);
+    }
+    if (!$uzivatele) {
+        throw new RuntimeException('Na stránce není seznam uživatelů.');
+    }
+    return $uzivatele;
+}
+
+/** Data přehledové mapy jednoho uživatele DOMA. */
+function mapyDoma(string $adresa, string $uzivatel): array
+{
     $html = stahniText($adresa . 'index.php?' . http_build_query([
         'user' => $uzivatel, 'categoryID' => 0, 'year' => 0, 'filter' => '', 'displayMode' => 'overviewMap', 'lang' => 'cs',
     ]));
+    // Archiv O-map má data v samostatném bloku JSON.
+    if (preg_match('~id="mapova-data"[^>]*>~', $html, $m, PREG_OFFSET_CAPTURE)) {
+        $od = $m[0][1] + strlen($m[0][0]);
+        $data = json_decode(substr($html, $od, (int) strpos($html, '</script>', $od) - $od), true);
+        if (!is_array($data) || !array_key_exists('mapy', $data)) {
+            throw new RuntimeException("Data přehledové mapy nejdou přečíst ($uzivatel).");
+        }
+        return $data['mapy'] ?? []; // uživatel bez map má null
+    }
+    if (strpos($html, '<p class="nic">') !== false) {
+        return []; // uživatel archivu O-map, který zatím žádnou mapu nemá
+    }
+    // Původní DOMA má data o všech mapách v jednom řádku JavaScriptu.
     $znacka = 'overviewMapData = ';
     $od = strpos($html, $znacka);
     $do = $od === false ? false : strpos($html, "\n", $od);
     if ($od === false || $do === false) {
-        throw new RuntimeException('Na stránce nejsou data přehledové mapy.');
+        throw new RuntimeException("Na stránce nejsou data přehledové mapy ($uzivatel).");
     }
     $od += strlen($znacka);
     $mapy = json_decode(rtrim(substr($html, $od, $do - $od), "; \r\n"), true);
     if (!is_array($mapy)) {
-        throw new RuntimeException('Data přehledové mapy nejdou přečíst.');
+        throw new RuntimeException("Data přehledové mapy nejdou přečíst ($uzivatel).");
     }
+    return $mapy;
+}
 
+/** Přehled map z archivu DOMA. Bere jen název, místo, datum a rohy mapy, ne časy ani trasy. */
+function aktualizujDoma(string $soubor): int
+{
+    [$archiv, $adresa, $jediny, $rada] = DOMA[$soubor];
+    $zaznamy = [];
+    foreach ($jediny === null ? uzivateleDoma($adresa) : [$jediny => ''] as $uzivatel => $autor) {
+        $uzivatel = (string) $uzivatel; // jméno ze samých číslic by PHP v klíči změnilo na číslo
+        $spolecne = ['archiv' => $archiv] + ($autor === '' ? [] : ['autor' => $autor]);
+        array_push($zaznamy, ...zaznamyDoma(mapyDoma($adresa, $uzivatel), $spolecne, $adresa, $uzivatel, $rada, $jediny === null));
+    }
+    return uloz("doma-$soubor.json", 'doma', $zaznamy);
+}
+
+function zaznamyDoma(array $mapy, array $spolecne, string $adresa, string $uzivatel, int $rada, bool $iZahranicni): array
+{
     [$zapad, $jih, $vychod, $sever] = CESKO;
     $zaznamy = [];
     foreach ($mapy as $m) {
@@ -255,23 +305,22 @@ function aktualizujDoma(string $soubor): int
         $y = (float) ($m['MapCenter']['Latitude'] ?? 0);
         $popis = (string) ($m['TooltipMarkup'] ?? '');
         // <div><img ...></div><div>Název (dd.mm.rrrr)<br/>místo, pořadatel<br/>Kategorie...
-        if ($x < $zapad || $x > $vychod || $y < $jih || $y > $sever || count($m['Corners'] ?? []) !== 4
+        $vCesku = $x >= $zapad && $x <= $vychod && $y >= $jih && $y <= $sever;
+        if ((!$vCesku && !$iZahranicni) || count($m['Corners'] ?? []) !== 4
             || !preg_match('~</div><div>(.*?)\s*\((\d\d?)\.\s?(\d\d?)\.\s?(\d{4})\)<br\s*/?>(.*?)<br~su', $popis, $c)) {
             continue;
         }
-        $text = static fn(string $s): string => trim(html_entity_decode(strip_tags($s), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
         $cislo = (int) $m['MapId'];
         $body = array_map(static fn(array $r): string => $r['Longitude'] . ',' . $r['Latitude'], $m['Corners']);
         $zaznamy[] = zaznam([
             'id' => $rada + $cislo,
-            'nazev' => $text($c[1]),
-            'misto' => $text($c[5]),
+            'nazev' => text($c[1]),
+            'misto' => text($c[5]),
             'datum' => sprintf('%04d-%02d-%02d', $c[4], $c[3], $c[2]),
-            'archiv' => $archiv,
             'odkaz' => $adresa . 'show_map.php?' . http_build_query(['user' => $uzivatel, 'map' => $cislo]),
-        ], '<outerBoundaryIs><coordinates>' . implode(' ', $body) . '</coordinates>');
+        ] + $spolecne, '<outerBoundaryIs><coordinates>' . implode(' ', $body) . '</coordinates>');
     }
-    return uloz("doma-$soubor.json", 'doma', $zaznamy);
+    return $zaznamy;
 }
 
 if (!is_dir(SLOZKA) && !mkdir(SLOZKA, 0755, true)) {
@@ -334,21 +383,27 @@ foreach ($stari as $nazev => $zmeneno) {
     }
 }
 
-// Osobní archivy: všechny chybějící a nejvýš jeden zastaralý.
+// Osobní archivy: všechny chybějící, nejvýš jeden zastaralý cizí a vlastní při každém spuštění.
 $stari = [];
 foreach (array_keys(DOMA) as $nazev) {
     $cesta = SLOZKA . "/doma-$nazev.json";
-    $stari[$nazev] = is_file($cesta) ? (int) filemtime($cesta) : 0;
+    // Celý archiv bez autorů je ze starší verze skriptu, stáhne se znovu hned.
+    $platny = is_file($cesta) && (DOMA[$nazev][2] !== null || strpos((string) file_get_contents($cesta, false, null, 0, 2000), '"autor":') !== false);
+    $stari[$nazev] = $platny ? (int) filemtime($cesta) : 0;
 }
 asort($stari);
 $obnoveno = false;
 foreach ($stari as $nazev => $zmeneno) {
-    if (microtime(true) - $zacatek > CASOVY_LIMIT || ($zmeneno > 0 && ($obnoveno || time() - $zmeneno < STARI_DOMA))) {
+    if (microtime(true) - $zacatek > CASOVY_LIMIT) {
         break;
+    }
+    $vlastni = DOMA[$nazev][2] === null;
+    if ($zmeneno > 0 && (($obnoveno && !$vlastni) || time() - $zmeneno < ($vlastni ? STARI_VLASTNIHO : STARI_DOMA))) {
+        continue;
     }
     try {
         $zpravy[] = "OK, DOMA $nazev, uloženo map: " . aktualizujDoma($nazev);
-        $obnoveno = $obnoveno || $zmeneno > 0;
+        $obnoveno = $obnoveno || ($zmeneno > 0 && !$vlastni);
     } catch (Throwable $e) {
         // Cizí osobní web smí mít výpadek, aktualizace kvůli němu neselže.
         $zpravy[] = "Nepovedlo se, DOMA $nazev: " . $e->getMessage();
