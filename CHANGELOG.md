@@ -1,6 +1,7 @@
 # Změny
 
 ## 29. 12. 2026
+- Odkaz na omapa.cz, který rovnou otevře okolí embarga nebo mapy ve Stahovači podkladů i ve Sprintovce, u map mimo Česko odkaz na Map starter.
 - Celý archiv O-map včetně zahraničních map.
 - Vlastní ikona webu a odkaz na Mapařinu v horní liště.
 

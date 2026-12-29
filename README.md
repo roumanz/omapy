@@ -19,6 +19,7 @@ Embargované prostory a archiv map pro orientační sporty v Česku na mapě i v
 - kliknutí do mapy vypíše všechny mapy na daném místě
 - filtr podle období, klubu a názvu, v archivu i podle sportu, místa, vydavatele a čísla mapy
 - stažení obrysu embarga nebo mapy jako GPX a GeoJSON
+- odkaz na nástroje [omapa.cz](https://omapa.cz/), které rovnou otevřou okolí embarga nebo mapy: Stahovač podkladů, Sprintovka a mimo Česko Map starter
 - topografický a letecký podklad ČÚZK nebo OpenStreetMap
 - export vyfiltrovaného seznamu do CSV
 
