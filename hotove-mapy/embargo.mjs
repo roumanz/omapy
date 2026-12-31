@@ -1,5 +1,5 @@
 /**
- * Doplní do mapy .omap ze Sprintovky (omapa.cz) obrys embarga s popisem.
+ * Doplní do hotové mapy .omap obrys embarga s popisem.
  * Embargo má vlastní dva symboly a vlastní část mapy, takže jde v OOMapperu skrýt nebo smazat.
  */
 
@@ -63,7 +63,7 @@ export function doplnEmbargo(omap, embargo, proj4) {
 
   const barva = (zacatek) => najdi(omap, new RegExp(`<color priority="(\\d+)" name="${zacatek}`), `barva ${zacatek}`)[1];
   const fialova = barva('Fialová horní');
-  const bila = barva('Bílá – tratě');
+  const bila = barva('(?:Bílá – tratě|Bílá – železnice)'); // sprintová, nebo lesní sada symbolů
   const pocetSymbolu = Number(najdi(omap, /<symbols count="(\d+)"/, 'seznam symbolů')[1]);
   const pocetCasti = Number(najdi(omap, /<parts count="(\d+)"/, 'seznam částí')[1]);
 

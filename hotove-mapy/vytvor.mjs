@@ -1,5 +1,6 @@
 /**
- * Vytvoří hotové mapy ze Sprintovky (omapa.cz) pro platná sprintová embarga a zakreslí do nich obrys embarga.
+ * Vytvoří hotové mapy pro platná embarga pomocí příkazu z omapa.cz a zakreslí do nich obrys embarga.
+ * Sprintové mapy dělá Sprintovka, lesní vznikají ze Stahovače podkladů a ZABAGED (les.mjs).
  *
  *   node hotove-mapy/vytvor.mjs --omapa <složka omapa> --vstup <složka> --vystup <složka> [--jen <číslo embarga>] [--zkouska]
  *
@@ -14,12 +15,13 @@ import { setTimeout as pockej } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { doplnEmbargo } from './embargo.mjs';
-import { pripravIntervaly } from './vrstevnice.mjs';
+import { rozvrhni, vytvorLesniMapu } from './les.mjs';
+import { pripravParametry } from './vrstevnice.mjs';
 
 const PRESAH = 200; // m kolem embarga na každou stranu
 const MAX_POKUSU = 3; // za měsíc, pak se čeká na nová data
-const MAX_MAP = 10; // na jedno spuštění
-const PAUZA = 60_000; // ms mezi mapami, ať se nepřetěžují servery s daty
+const MAX_BEHU = 12; // příkazu omapa na jedno spuštění, zbytek další noc
+const PAUZA = 60_000; // ms mezi běhy, ať se nepřetěžují servery s daty
 const LIMIT_BEHU = 25 * 60_000;
 const DEN_NOVYCH_DAT = 3; // kraje vydávají data ke konci měsíce, první dny se na ně čeká
 const SIRKA_NAHLEDU = 1600;
@@ -47,7 +49,10 @@ const znacka = ted.toISOString().slice(0, 16).replace(/\D/g, '');
 
 const json = async (cesta) => JSON.parse(await readFile(cesta, 'utf8'));
 const jeSprint = (e) => e.sport === 'sprint' || /sprint/i.test(e.nazev); // stejně to poznává web/app.js
-const otiskEmbarga = (e) => createHash('sha256').update(JSON.stringify([e.nazev, e.klub, e.do, e.obrys, e.interval])).digest('hex').slice(0, 12);
+const otiskEmbarga = (e) => createHash('sha256')
+  .update(JSON.stringify([e.nazev, e.klub, e.do, e.obrys, e.interval, ...(e.druh === 'les' ? [e.meritko] : [])])).digest('hex').slice(0, 12);
+// Dvoudenní závody mívají stejný prostor, mapa se pro ně počítá jen jednou.
+const klicMapy = (e) => JSON.stringify([e.druh, e.interval, e.meritko, e.druh === 'les' ? e.obrys : e.id]);
 
 /** Obdélník kolem embarga v síti S-JTSK, ve které Sprintovka mapy ořezává. */
 function uzemi(obrys) {
@@ -60,13 +65,10 @@ function uzemi(obrys) {
     .map((b) => sit.inverse(b).map((c) => c.toFixed(6)).join(',')).join(';');
 }
 
-function spustSprintovku(embargo, zaznamSite) {
+function spustPrikaz(argumenty, vystup, zaznamSite) {
   const beh = spawnSync(process.execPath, [
     '--import', new URL('./sit.mjs', import.meta.url).href,
-    path.join(slozka.omapa, 'prikaz/omapa.mjs'), 'sprintovka', '--uzemi', uzemi(embargo.obrys),
-    '--nazev', embargo.nazev.slice(0, 60), '--format', 'omap,png', '--interval', String(embargo.interval),
-    '--vystup', path.join(slozka.vystup, 'rozpracovane', String(embargo.id)),
-    ...(volby.zkouska ? ['--test', 'ano'] : []),
+    path.join(slozka.omapa, 'prikaz/omapa.mjs'), ...argumenty, '--vystup', vystup, ...(volby.zkouska ? ['--test', 'ano'] : []),
   ], {
     env: { ...process.env, ZAZNAM_SITE: zaznamSite }, encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'inherit'], timeout: LIMIT_BEHU, maxBuffer: 1 << 26,
@@ -75,6 +77,29 @@ function spustSprintovku(embargo, zaznamSite) {
     return JSON.parse(beh.stdout);
   } catch {
     return { stav: 'selhalo', opakovat: true, chyba: beh.error?.message || `příkaz skončil kódem ${beh.status}` };
+  }
+}
+
+const pocetBehu = (e) => (e.druh === 'les' ? rozvrhni(e.obrys.map((b) => proj4('EPSG:4326', SJTSK).forward([...b])), PRESAH).dily.length : 1);
+
+/** Mapa bez embarga. Vrátí výsledek příkazu omapa, u lesní mapy výsledek ve stejném tvaru. */
+async function vytvorMapu(embargo, zaznamSite) {
+  const vystup = path.join(slozka.vystup, 'rozpracovane', String(embargo.id));
+  const nazev = embargo.nazev.slice(0, 60);
+  if (embargo.druh === 'sprint') {
+    return spustPrikaz(['sprintovka', '--uzemi', uzemi(embargo.obrys), '--nazev', nazev, '--format', 'omap,png',
+      '--interval', String(embargo.interval)], vystup, zaznamSite);
+  }
+  await mkdir(vystup, { recursive: true });
+  const zavody = new Set(platna.filter((e) => klicMapy(e) === klicMapy(embargo)).map((e) => e.nazev));
+  try {
+    return await vytvorLesniMapu({ ...embargo, nazev: [...zavody].join(', ').slice(0, 120) }, {
+      omapa: slozka.omapa, slozka: vystup, zOmapy, presah: PRESAH, pauza: Number(volby.pauza ?? PAUZA),
+      datum: dnes.split('-').reverse().map(Number).join('. '),
+      spust: (argumenty, jmeno) => spustPrikaz(argumenty, path.join(vystup, jmeno), zaznamSite),
+    });
+  } catch (chyba) {
+    return { stav: 'selhalo', opakovat: true, chyba: chyba.message };
   }
 }
 
@@ -131,7 +156,7 @@ async function dokonci(embargo, vysledek) {
   const datumDtm = (vysledek.zdrojeDtm || []).map((z) => z.datum).sort();
   return {
     vytvoreno: dnes, obdobi, otisk: otiskEmbarga(embargo), soubory, velikosti,
-    interval: embargo.interval, intervalZdroj: embargo.intervalZdroj,
+    druh: embargo.druh, interval: embargo.interval, intervalZdroj: embargo.intervalZdroj, meritko: embargo.meritko,
     dtm: datumDtm[0] || null, podilDtm: vysledek.podilKompletniDtm ?? 0,
   };
 }
@@ -148,7 +173,7 @@ const smazat = [...(stary.kVymazani || [])]; // nahrazené minule, otevřené st
 const kVymazani = [];
 const selhani = [];
 
-const platna = embarga.filter((e) => e.do >= dnes && e.obrys.length > 2 && jeSprint(e) && !vynechane.has(e.id));
+const platna = embarga.filter((e) => e.do >= dnes && e.obrys.length > 2 && !vynechane.has(e.id));
 const platnaId = new Set(platna.map((e) => String(e.id)));
 for (const id of Object.keys(mapy).filter((k) => !platnaId.has(k))) {
   smazat.push(...Object.values(mapy[id].soubory));
@@ -156,36 +181,55 @@ for (const id of Object.keys(mapy).filter((k) => !platnaId.has(k))) {
 }
 for (const id of Object.keys(pokusy).filter((k) => !platnaId.has(k))) delete pokusy[id];
 
-// Interval vrstevnic se kontroluje pokaždé, pořadatel ho často zveřejní až krátce před závodem.
-let zjistiInterval = null;
+// Druh mapy, interval a měřítko se kontrolují pokaždé, pořadatel je často zveřejní až krátce před závodem.
+let zjistiParametry = null;
 for (const e of platna) {
   try {
-    zjistiInterval ??= await pripravIntervaly(platna);
-    const { interval, zdroj } = await zjistiInterval(e);
-    Object.assign(e, { interval, intervalZdroj: zdroj });
+    zjistiParametry ??= await pripravParametry(platna, jeSprint);
+    const { zdroj, ...parametry } = await zjistiParametry(e);
+    Object.assign(e, parametry, { intervalZdroj: zdroj });
   } catch (chyba) {
     // Zdroj neodpověděl: platí, co se zjistilo minule, ať se kvůli výpadku mapa nepředělává.
-    console.error(`::warning::${e.id}: interval vrstevnic se nepodařilo zjistit (${chyba.message})`);
-    Object.assign(e, { interval: mapy[e.id]?.interval ?? 2, intervalZdroj: mapy[e.id]?.intervalZdroj ?? 'vychozi' });
+    console.error(`::warning::${e.id}: interval a měřítko se nepodařilo zjistit (${chyba.message})`);
+    const minule = mapy[e.id];
+    const druh = minule ? minule.druh || 'sprint' : jeSprint(e) ? 'sprint' : 'les';
+    Object.assign(e, {
+      druh, interval: minule?.interval ?? (druh === 'les' ? 5 : 2), intervalZdroj: minule?.intervalZdroj ?? 'vychozi',
+      meritko: druh === 'les' ? minule?.meritko ?? 10000 : 4000,
+    });
   }
-  console.error(`${e.id} ${e.nazev}: vrstevnice po ${e.interval} m (${e.intervalZdroj})`);
+  console.error(`${e.id} ${e.nazev}: ${e.druh} 1:${e.meritko}, vrstevnice po ${e.interval} m (${e.intervalZdroj})`);
 }
 
-const naRade = platna.filter((e) => {
+const cekaji = platna.filter((e) => {
   if (volby.jen) return String(e.id) === volby.jen;
   const [mapa, pokus, otisk] = [mapy[e.id], pokusy[e.id], otiskEmbarga(e)];
   if (mapa?.obdobi === obdobi && mapa.otisk === otisk) return false;
   return !(pokus?.obdobi === obdobi && pokus.otisk === otisk && (pokus.trvale || pokus.pocet >= MAX_POKUSU));
-}).slice(0, MAX_MAP);
-if (volby.jen && !naRade.length) throw new Error(`Platné sprintové embargo ${volby.jen} v seznamu není.`);
+}).sort((a, b) => a.do.localeCompare(b.do));
+const naRade = [];
+const behy = new Map(); // mapa → kolik běhů příkazu potřebuje
+for (const e of cekaji) {
+  if (!behy.has(klicMapy(e))) {
+    const celkem = [...behy.values()].reduce((a, b) => a + b, 0) + pocetBehu(e);
+    if (behy.size && celkem > MAX_BEHU) continue;
+    behy.set(klicMapy(e), pocetBehu(e));
+  }
+  naRade.push(e);
+}
+if (cekaji.length > naRade.length) console.error(`Na příští spuštění zbývá ${cekaji.length - naRade.length} map.`);
+if (volby.jen && !naRade.length) throw new Error(`Platné embargo ${volby.jen} v seznamu není.`);
 
 await mkdir(path.join(slozka.vystup, 'soubory'), { recursive: true });
 await mkdir(path.join(slozka.vystup, 'rozpracovane'), { recursive: true });
+const vytvorene = new Map();
 for (const [i, embargo] of naRade.entries()) {
-  if (i) await pockej(Number(volby.pauza ?? PAUZA));
+  const klic = klicMapy(embargo);
+  if (vytvorene.size && !vytvorene.has(klic)) await pockej(Number(volby.pauza ?? PAUZA));
   console.error(`\n=== ${embargo.id} ${embargo.nazev} (${i + 1} / ${naRade.length})`);
   const zaznamSite = path.join(slozka.vystup, 'rozpracovane', `${embargo.id}-sit.txt`);
-  const vysledek = spustSprintovku(embargo, zaznamSite);
+  if (!vytvorene.has(klic)) vytvorene.set(klic, await vytvorMapu(embargo, zaznamSite));
+  const vysledek = vytvorene.get(klic);
   try {
     if (vysledek.stav !== 'hotovo') {
       const chybi = (vysledek.chybi || []).map((c) => `${c.zdroj} – ${c.text}`);

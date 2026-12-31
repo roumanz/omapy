@@ -2,7 +2,9 @@
 
 ## 31. 12. 2026
 - Hotová mapa prostoru u sprintových embarg: náhled a stažení pro OOMapper a OCAD, s vyznačeným embargem. Vytváří se automaticky Sprintovkou z omapa.cz a obnovuje jednou za měsíc.
-- Interval vrstevnic 2 nebo 2,5 m podle mapy závodu na portálu ČSOS, ORISu nebo starší sprintové mapy stejného prostoru.
+- Hotové mapy i u lesních embarg, 1:10 000 nebo 1:15 000 s vrstevnicemi po 5 nebo 2,5 m. Vrstevnice dělá Stahovač podkladů z omapa.cz, cesty, vodu, porost a budovy doplní ZABAGED. Velké prostory se počítají po částech a spojí.
+- Sprinty, které portál vede jako běžný OB, se poznají podle ohlášené mapy nebo ORISu.
+- Interval vrstevnic sprintových map 2 nebo 2,5 m podle mapy závodu na portálu ČSOS, ORISu nebo starší sprintové mapy stejného prostoru.
 - Ikonka hotové mapy v seznamu embarg a vysvětlení, kdy mapy vznikají.
 - Map starter se u map mimo Česko otevře rovnou s připraveným územím.
 
