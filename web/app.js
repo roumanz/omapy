@@ -1292,8 +1292,9 @@ async function vypisHotovouMapu(tento) {
   const nahled = odkazObrazek('', embargo, { obrazek, popis: `Automatická mapa z omapa.cz, ${datum(mapa.vytvoreno)}. Není to mapa závodu.`, zdroje });
   nahled.append(prvek('img', undefined, { src: obrazek, alt: 'Zvětšit náhled mapy s vyznačeným embargem', loading: 'lazy' }));
   const soubory = prvek('div', undefined, { className: 'popup-odkazy' });
-  soubory.append('Stáhnout:', stahnout('OOMapper', 'omap'), stahnout('OCAD 12 a novější', 'ocd'));
-  if (mapa.soubory.zip) soubory.append(stahnout('S podklady pro další kreslení', 'zip'));
+  soubory.append(mapa.soubory.zip ? 'Jen mapa:' : 'Stáhnout:', stahnout('OOMapper', 'omap'), stahnout('OCAD 2018 a novější', 'ocd'));
+  const sPodklady = prvek('div', undefined, { className: 'popup-odkazy' });
+  if (mapa.soubory.zip) sPodklady.append('Mapa s podklady:', stahnout('ZIP pro OOMapper i OCAD', 'zip'));
   const podil = Math.round(mapa.podilDtm * 100);
   const vrstevnice = mapa.interval
     ? ` Vrstevnice po ${mapa.interval.toLocaleString('cs-CZ')} m${ZDROJ_INTERVALU[mapa.intervalZdroj] || ''}.` : '';
@@ -1307,10 +1308,10 @@ async function vypisHotovouMapu(tento) {
   );
   vznik.append(' Mapa se sama obnovuje jednou za měsíc a také když se změní embargo nebo interval vrstevnic.');
   if (mapa.soubory.zip) {
-    vznik.append(` Balíček s podklady obsahuje mapu pro oba programy a k ní připojené ortofoto 25 cm, stínovaný reliéf, vrstevnice po 0,5 m${mapa.dtm ? ', katastr a technickou mapu kraje' : ' a katastr'}.`);
+    vznik.append(` V ZIPu je mapa a k ní připojené ortofoto 25 cm, stínovaný reliéf, vrstevnice po 0,5 m${mapa.dtm ? ', katastr a technická mapa kraje' : ' a katastr'}. V OCADu mají vrstevnice i nadmořskou výšku.`);
   }
   const text = prvek('div');
-  text.append(prvek('p', `Vznikla automaticky, v terénu ji nikdo neověřil a není to mapa závodu.${vrstevnice}`), soubory, vznik);
+  text.append(prvek('p', `Vznikla automaticky, v terénu ji nikdo neověřil a není to mapa závodu.${vrstevnice}`), soubory, ...(mapa.soubory.zip ? [sPodklady] : []), vznik);
   const telo = prvek('div', undefined, { className: 'hotova' });
   telo.append(nahled, text);
   obal.append(prvek('h3', 'Hotová mapa prostoru'), telo);

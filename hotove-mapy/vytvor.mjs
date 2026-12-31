@@ -15,6 +15,7 @@ import { setTimeout as pockej } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { doplnEmbargo } from './embargo.mjs';
+import { naOcad2018 } from './ocad.mjs';
 import { VOLBY_STAHOVACE, sestavBalicek } from './podklady.mjs';
 import { pripravIntervaly } from './vrstevnice.mjs';
 
@@ -129,20 +130,24 @@ const datumCesky = (d) => d.split('-').reverse().map(Number).join('. ');
 const jmenoMapy = (nazev) => ['mapa', ...nazev.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean), 'embargo']
   .join('-').slice(0, 80);
 
-/** Stáhne podklady a přidá k mapě ZIP. Vrátí null, nebo důvod nezdaru a jestli má smysl to zkusit znovu. */
+/** Stáhne podklady, přidá k mapě ZIP a vrstevnicím v samostatném .ocd doplní výšku. Vrátí null, nebo důvod nezdaru a jestli má smysl to zkusit znovu. */
 async function pridejBalicek(embargo, zaznam, pokus) {
   const zaklad = path.join(slozka.vystup, 'rozpracovane', `${embargo.id}-podklady-${pokus}`);
   try {
     const vysledek = spustOmapu('stahovac', embargo, VOLBY_STAHOVACE, zaklad, `${zaklad}-sit.txt`);
     if (vysledek.stav !== 'hotovo') return { duvod: await duvod(vysledek, `${zaklad}-sit.txt`), opakovat: Boolean(vysledek.opakovat) };
+    const souborOcd = path.join(slozka.vystup, 'soubory', zaznam.soubory.ocd);
+    const ocd = await readFile(souborOcd);
     const zip = await sestavBalicek({
       omap: await readFile(path.join(slozka.vystup, 'soubory', zaznam.soubory.omap), 'utf8'),
       slozka: vysledek.soubory[0], nazev: embargo.nazev, jmeno: jmenoMapy(embargo.nazev), datum: datumCesky(dnes),
+      interval: embargo.interval, ocd,
       zdrojeDtm: (vysledek.zdrojeDtm || []).map((z) => ({ nazev: z.nazev, datum: datumCesky(z.datum) })),
       omapNaOcd, JSZip, varovani: (v) => console.error(`${embargo.id}: ${v}`),
     });
     const soubor = `${embargo.id}-${znacka}.zip`;
     await writeFile(path.join(slozka.vystup, 'soubory', soubor), zip);
+    await writeFile(souborOcd, ocd);
     zaznam.soubory.zip = soubor;
     zaznam.velikosti.zip = zip.length;
     return null;
@@ -157,7 +162,7 @@ async function pridejBalicek(embargo, zaznam, pokus) {
 async function dokonci(embargo, vysledek) {
   const puvodni = await readFile(vysledek.soubory.find((s) => s.endsWith('.omap')), 'utf8');
   const omap = Buffer.from(doplnEmbargo(puvodni, embargo, proj4));
-  const ocd = await omapNaOcd(omap.toString(), { varovani: (v) => console.error(`${embargo.id}: ${v}`) });
+  const ocd = naOcad2018(await omapNaOcd(omap.toString(), { varovani: (v) => console.error(`${embargo.id}: ${v}`) }));
   const obsah = { omap, ocd, jpg: await nahled(vysledek.obrazky[0], embargo.obrys) };
   const soubory = {};
   const velikosti = {};

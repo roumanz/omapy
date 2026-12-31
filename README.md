@@ -64,6 +64,7 @@ Workflow `.github/workflows/hotove-mapy.yml` jednou denně zkontroluje platná s
 
 - Mapy vznikají po jedné. Neúplná se nezveřejní, na webu zůstane předchozí a zkusí se to další den, nejvýš třikrát za měsíc.
 - Ke každé mapě vznikne ZIP pro další kreslení: mapa pro oba programy a k ní připojené ortofoto 25 cm, stínovaný reliéf, vrstevnice po 0,5 m, katastr a technická mapa kraje. Podklady stahuje Stahovač z omapa.cz, sestavuje je `hotove-mapy/podklady.mjs`. ZIP má kolem 12 MB na km², obvykle 20 až 55 MB.
+- Soubory pro OCAD jsou ve formátu OCAD 2018 a vrstevnice v nich mají nadmořskou výšku. Dopočítává ji `hotove-mapy/ocad.mjs` z přesných vrstevnic ze Stahovače, takže mapa bez balíčku ji nemá.
 - Když některý podklad chybí, zkusí se balíček ještě dvakrát, vždy po 15 minutách. Mapa se zveřejní i bez něj a další pokus přijde až s novou mapou.
 - Nová data krajů vycházejí ke konci měsíce, obnovuje se proto od 3. dne.
 - Interval vrstevnic (2 nebo 2,5 m) určí první zdroj, který ho zná: mapa ohlášená na portálu ČSOS ke stejnému závodu, popis mapy v ORISu, nejnovější sprintová mapa stejného prostoru. Jinak platí 2 m. Kontroluje se každou noc a při změně se mapa vytvoří znovu.

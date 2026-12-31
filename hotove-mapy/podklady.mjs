@@ -4,6 +4,7 @@
  */
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
+import { doplnVysky, doplnVyskyPomocnych, nactiVysky, naOcad2018 } from './ocad.mjs';
 
 /** Podklady odspodu nahoru. `soubor` je jméno ve výstupu Stahovače, větší ortofoto má díly ortofoto_A1.jpg… */
 const PODKLADY = [
@@ -33,6 +34,12 @@ function umisteni(omap) {
   const [, projekce] = geo?.match(/<projected_crs[^>]*>\s*<spec[^>]*>([^<]+)</) || [];
   if (!hlavicka || !bod || !projekce) throw new Error('V mapě chybí umístění.');
   return { otisk: `${hlavicka}${bod}${projekce}`, projekce };
+}
+
+/** Nadmořské výšky přesných vrstevnic. Stahovač je ukládá do shapefilu, v mapě pro OOMapper nejsou. */
+async function prectiVysky(slozka) {
+  const [shp, dbf] = await Promise.all(['shp', 'dbf'].map((p) => readFile(path.join(slozka, `vrstevnice_pomocne.${p}`))));
+  return nactiVysky(shp, dbf);
 }
 
 /** Vybere z výstupu Stahovače podklady a přečte je. */
@@ -89,13 +96,14 @@ function ctiMe({ nazev, jmeno, datum, podklady, zdrojeDtm }) {
     'JAK ZAČÍT',
     '1. Celý ZIP rozbal a soubory nech pohromadě v jedné složce, jinak se podklady nenačtou.',
     `2. OpenOrienteering Mapper: otevři ${jmeno}.omap.`,
-    `   OCAD 12 a novější: otevři ${jmeno}.ocd.`,
+    `   OCAD 2018 a novější: otevři ${jmeno}.ocd.`,
     '3. Podklady jsou už připojené a sedí na mapu. Vidět je napřed ortofoto, ostatní si zapni:',
     '   OOMapper: Podklady -> Okno s nastavením podkladů, OCAD: Background Map -> Background Map Manager.',
     '4. V OOMapperu je mapa trochu průhledná, aby pod ní bylo vidět ortofoto.',
-    '   Vrátíš to v okně podkladů posuvníkem u řádku s mapou. V OCADu ji zprůhlední Draft Mode',
-    '   (výběr dole v liště, výchozí je Normal Mode).',
-    '5. Obrys embarga má vlastní symboly 992 a 993 (v OOMapperu i vlastní část mapy), takže jde snadno smazat.',
+    '   Vrátíš to v okně podkladů posuvníkem u řádku s mapou. V OCADu ortofoto zakrývá mapa,',
+    '   přepni dole v liště Normal Mode na Draft Mode.',
+    '5. V OCADu mají vrstevnice v mapě i v podkladu nadmořskou výšku podle modelu DMR 5G.',
+    '6. Obrys embarga má vlastní symboly 992 a 993 (v OOMapperu i vlastní část mapy), takže jde snadno smazat.',
     '',
     'PODKLADY',
     ...podklady.map((p) => `${bezPripony(p.jmeno).padEnd(sirka)}${p.popis}`),
@@ -118,14 +126,17 @@ function ctiMe({ nazev, jmeno, datum, podklady, zdrojeDtm }) {
  * @param {string} p.nazev – název embarga
  * @param {string} p.jmeno – jméno složky a map v ZIPu
  * @param {string} p.datum
+ * @param {number} p.interval – interval vrstevnic v mapě (m)
+ * @param {Uint8Array} p.ocd – samostatná mapa pro OCAD, doplní se jí výšky vrstevnic
  * @param {Array<{nazev: string, datum: string}>} [p.zdrojeDtm]
  * @param {Function} p.omapNaOcd – převod z omapa.cz
  * @param {Function} p.JSZip
  * @param {(zprava: string) => void} p.varovani
  * @returns {Promise<Uint8Array>} ZIP
  */
-export async function sestavBalicek({ omap, slozka, nazev, jmeno, datum, zdrojeDtm = [], omapNaOcd, JSZip, varovani }) {
+export async function sestavBalicek({ omap, slozka, nazev, jmeno, datum, interval, ocd: samostatna, zdrojeDtm = [], omapNaOcd, JSZip, varovani }) {
   const podklady = await nactiPodklady(path.join(slozka, 'podklady'));
+  const vysky = await prectiVysky(path.join(slozka, 'podklady'));
   const { otisk } = umisteni(omap);
   const soubory = [];
   for (const { jmeno: soubor, data, svet, obrazek } of podklady) {
@@ -134,10 +145,16 @@ export async function sestavBalicek({ omap, slozka, nazev, jmeno, datum, zdrojeD
     if (obrazek) continue;
     const text = data.toString();
     if (umisteni(text).otisk !== otisk) throw new Error(`Podklad ${soubor} má jiné umístění než mapa.`);
-    soubory.push({ cesta: `${bezPripony(soubor)}.ocd`, data: await omapNaOcd(text, { varovani }) });
+    const prevedeny = naOcad2018(await omapNaOcd(text, { varovani }));
+    if (soubor === 'vrstevnice_pomocne.omap') doplnVyskyPomocnych(prevedeny, vysky);
+    soubory.push({ cesta: `${bezPripony(soubor)}.ocd`, data: prevedeny });
   }
   const mapa = pripojPodklady(omap, podklady);
-  const ocd = await omapNaOcd(mapa, { soubory, varovani });
+  const ocd = naOcad2018(await omapNaOcd(mapa, { soubory, varovani }));
+  for (const soubor of [ocd, samostatna]) {
+    const { bezVysky } = doplnVysky(soubor, vysky, interval);
+    if (bezVysky) varovani(`vrstevnic bez nadmořské výšky: ${bezVysky}`);
+  }
 
   const zip = new JSZip();
   const obsah = zip.folder(jmeno);
