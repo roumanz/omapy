@@ -1,6 +1,6 @@
 # Small static server for local preview of web/ (does not run PHP).
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\web')).Path
-$types = @{ '.html'='text/html; charset=utf-8'; '.js'='text/javascript; charset=utf-8'; '.css'='text/css; charset=utf-8'; '.json'='application/json; charset=utf-8' }
+$types = @{ '.html'='text/html; charset=utf-8'; '.js'='text/javascript; charset=utf-8'; '.css'='text/css; charset=utf-8'; '.json'='application/json; charset=utf-8'; '.jpg'='image/jpeg'; '.svg'='image/svg+xml'; '.omap'='application/octet-stream'; '.ocd'='application/octet-stream' }
 $l = New-Object Net.HttpListener
 $l.Prefixes.Add('http://localhost:8123/')
 $l.Start()

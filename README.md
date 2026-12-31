@@ -20,6 +20,7 @@ Embargované prostory a archiv map pro orientační sporty v Česku na mapě i v
 - filtr podle období, klubu a názvu, v archivu i podle sportu, místa, vydavatele a čísla mapy
 - stažení obrysu embarga nebo mapy jako GPX a GeoJSON
 - odkaz na nástroje [omapa.cz](https://omapa.cz/), které rovnou otevřou okolí embarga nebo mapy: Stahovač podkladů, Sprintovka a mimo Česko Map starter
+- hotová mapa prostoru u platných sprintových embarg: náhled a soubory pro OOMapper a OCAD s vyznačeným embargem
 - topografický a letecký podklad ČÚZK nebo OpenStreetMap
 - export vyfiltrovaného seznamu do CSV
 
@@ -57,6 +58,19 @@ Workflow `.github/workflows/nasazeni.yml` po každé změně složky `web` ve v�
 - `FTP_LOGIN` a `FTP_HESLO`: ideálně samostatný účet, který vidí jen do složky s webem
 - `MAPY_COM_KLIC`: klíč k Mapy.com, nepovinný
 
+### Hotové mapy ze Sprintovky (nepovinné)
+
+Workflow `.github/workflows/hotove-mapy.yml` jednou denně zkontroluje platná sprintová embarga a pomocí [příkazu omapa](https://omapa.cz/prikaz/NAVOD.md) vytvoří mapy, které chybí, jsou z minulého měsíce nebo se jim změnilo embargo. Do mapy zakreslí obrys embarga a na hosting do složky `mapy` nahraje `.omap`, `.ocd`, náhled a přehled `prehled.json`. Používá stejné FTP secrets jako nasazení.
+
+- Mapy vznikají po jedné. Neúplná se nezveřejní, na webu zůstane předchozí a zkusí se to další den, nejvýš třikrát za měsíc.
+- Nová data krajů vycházejí ke konci měsíce, obnovuje se proto od 3. dne.
+- Jednu mapu jde vytvořit znovu ručně: Actions → Hotové mapy ze Sprintovky → Run workflow a číslo embarga.
+- Když si pořadatel mapu nepřeje, přidej číslo embarga do `hotove-mapy/vynechane.json` a spusť workflow. Mapa z webu zmizí a nová nevznikne.
+- Příkaz z omapa.cz běží v samostatném kroku, který nemá přístup k heslům.
+- GitHub plánované spouštění vypne, když se v repozitáři 60 dní nic nezmění. Znovu se zapíná na kartě Actions.
+
+Mapy vznikají se souhlasem autora omapa.cz. Pro vlastní kopii se s ním domluv.
+
 ## Spuštění na vlastním počítači (Windows)
 
 PHP není potřeba. První příkaz stáhne data, druhý spustí web na http://localhost:8123/.
@@ -68,7 +82,7 @@ powershell -ExecutionPolicy Bypass -File dev/server.ps1
 
 ## Data
 
-Repozitář neobsahuje žádná stažená data a web nekopíruje obrazy map, jen odkazuje na náhledy na portálu. Práva k mapám mají jejich vydavatelé. Embarga a archiv spravuje Český svaz orientačních sportů a závazné jsou jen údaje na jeho [mapovém portálu](https://mapy.ceskyorientak.cz/). Tento projekt není oficiální službou ČSOS.
+Repozitář neobsahuje žádná stažená data a web nekopíruje obrazy map z archivů, jen odkazuje na náhledy na portálu. Hotové mapy sprintových prostorů vznikají automaticky z dat ČÚZK (CC BY 4.0), DTM krajů ČR a OpenStreetMap (ODbL), v terénu je nikdo neověřil a nejsou to mapy závodů. Práva k mapám mají jejich vydavatelé. Embarga a archiv spravuje Český svaz orientačních sportů a závazné jsou jen údaje na jeho [mapovém portálu](https://mapy.ceskyorientak.cz/). Tento projekt není oficiální službou ČSOS.
 
 Mapové podklady: © ČÚZK, © přispěvatelé OpenStreetMap, případně © Seznam.cz a.s. a další.
 

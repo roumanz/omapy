@@ -1,0 +1,185 @@
+/**
+ * Vytvoří hotové mapy ze Sprintovky (omapa.cz) pro platná sprintová embarga a zakreslí do nich obrys embarga.
+ *
+ *   node hotove-mapy/vytvor.mjs --omapa <složka omapa> --vstup <složka> --vystup <složka> [--jen <číslo embarga>] [--zkouska]
+ *
+ * Vstup: embarga.json a prehled.json (přehled hotových map z hostingu, napoprvé chybí).
+ * Výstup: soubory/ k nahrání, nový prehled.json a smazat.txt se jmény souborů, které na hostingu už nemají být.
+ */
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { setTimeout as pockej } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { doplnEmbargo } from './embargo.mjs';
+
+const PRESAH = 200; // m kolem embarga na každou stranu
+const MAX_POKUSU = 3; // za měsíc, pak se čeká na nová data
+const MAX_MAP = 10; // na jedno spuštění
+const PAUZA = 60_000; // ms mezi mapami, ať se nepřetěžují servery s daty
+const LIMIT_BEHU = 25 * 60_000;
+const DEN_NOVYCH_DAT = 3; // kraje vydávají data ke konci měsíce, první dny se na ně čeká
+const SIRKA_NAHLEDU = 1600;
+const SJTSK = '+proj=krovak +lat_0=49.5 +lon_0=24.8333333333333 +alpha=30.2881397527778 +k=0.9999 +x_0=0 +y_0=0 +ellps=bessel '
+  + '+towgs84=570.8,85.7,462.8,4.998,1.587,5.261,3.56 +units=m +no_defs';
+
+const { values: volby } = parseArgs({
+  options: {
+    omapa: { type: 'string' }, vstup: { type: 'string' }, vystup: { type: 'string' },
+    jen: { type: 'string' }, zkouska: { type: 'boolean', default: false }, pauza: { type: 'string' },
+  },
+});
+const slozka = { omapa: path.resolve(volby.omapa), vstup: path.resolve(volby.vstup), vystup: path.resolve(volby.vystup) };
+const zOmapy = (cesta) => import(pathToFileURL(path.join(slozka.omapa, cesta)).href);
+
+const { nactiKnihovny } = await zOmapy('prikaz/prostredi.mjs');
+nactiKnihovny();
+const { omapNaOcd } = await zOmapy('js/ocd/prevod.js');
+const { proj4 } = globalThis;
+
+const ted = new Date();
+const dnes = ted.toLocaleDateString('sv-SE', { timeZone: 'Europe/Prague' });
+const obdobi = new Date(Date.parse(dnes) - (DEN_NOVYCH_DAT - 1) * 86_400_000).toISOString().slice(0, 7);
+const znacka = ted.toISOString().slice(0, 16).replace(/\D/g, '');
+
+const json = async (cesta) => JSON.parse(await readFile(cesta, 'utf8'));
+const jeSprint = (e) => e.sport === 'sprint' || /sprint/i.test(e.nazev); // stejně to poznává web/app.js
+const otiskEmbarga = (e) => createHash('sha256').update(JSON.stringify([e.nazev, e.klub, e.do, e.obrys])).digest('hex').slice(0, 12);
+
+/** Obdélník kolem embarga v síti S-JTSK, ve které Sprintovka mapy ořezává. */
+function uzemi(obrys) {
+  const sit = proj4('EPSG:4326', SJTSK);
+  const body = obrys.map((b) => sit.forward([...b]));
+  const [xs, ys] = [body.map((b) => b[0]), body.map((b) => b[1])];
+  const [x1, x2] = [Math.min(...xs) - PRESAH, Math.max(...xs) + PRESAH];
+  const [y1, y2] = [Math.min(...ys) - PRESAH, Math.max(...ys) + PRESAH];
+  return [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
+    .map((b) => sit.inverse(b).map((c) => c.toFixed(6)).join(',')).join(';');
+}
+
+function spustSprintovku(embargo) {
+  const beh = spawnSync(process.execPath, [
+    path.join(slozka.omapa, 'prikaz/omapa.mjs'), 'sprintovka', '--uzemi', uzemi(embargo.obrys),
+    '--nazev', embargo.nazev.slice(0, 60), '--format', 'omap,png',
+    '--vystup', path.join(slozka.vystup, 'rozpracovane', String(embargo.id)),
+    ...(volby.zkouska ? ['--test', 'ano'] : []),
+  ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], timeout: LIMIT_BEHU, maxBuffer: 1 << 26 });
+  try {
+    return JSON.parse(beh.stdout);
+  } catch {
+    return { stav: 'selhalo', opakovat: true, chyba: beh.error?.message || `příkaz skončil kódem ${beh.status}` };
+  }
+}
+
+/** Zmenšený obrázek mapy s obrysem embarga. */
+async function nahled(obrazek, obrys) {
+  const plny = await createImageBitmap(new Blob([await readFile(obrazek.soubor)]));
+  const m = SIRKA_NAHLEDU / plny.width;
+  const platno = new OffscreenCanvas(SIRKA_NAHLEDU, Math.round(plny.height * m));
+  const c = platno.getContext('2d');
+  c.drawImage(plny, 0, 0, platno.width, platno.height);
+
+  // Rohy mapy jdou po řadě vlevo nahoře, vpravo nahoře, vpravo dole, vlevo dole.
+  const [a, b, , d] = obrazek.rohy.split(';').map((r) => r.split(',').map(Number));
+  const [ux, uy, vx, vy] = [b[0] - a[0], b[1] - a[1], d[0] - a[0], d[1] - a[1]];
+  const det = ux * vy - uy * vx;
+  const mapa = obrazek.mapaPx;
+  c.strokeStyle = '#a020f0';
+  c.lineWidth = 5;
+  c.setLineDash([26, 10]);
+  c.beginPath();
+  obrys.forEach(([lon, lat], i) => {
+    const [x, y] = [lon - a[0], lat - a[1]];
+    const bod = [(mapa.x + ((x * vy - y * vx) / det) * mapa.sirka) * m, (mapa.y + ((ux * y - uy * x) / det) * mapa.vyska) * m];
+    if (i) c.lineTo(...bod); else c.moveTo(...bod);
+  });
+  c.closePath();
+  c.stroke();
+  const jpg = await platno.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+  return new Uint8Array(await jpg.arrayBuffer());
+}
+
+/** Doplní embargo a uloží .omap, .ocd a náhled. Vrátí záznam do přehledu. */
+async function dokonci(embargo, vysledek) {
+  const puvodni = await readFile(vysledek.soubory.find((s) => s.endsWith('.omap')), 'utf8');
+  const omap = Buffer.from(doplnEmbargo(puvodni, embargo, proj4));
+  const ocd = await omapNaOcd(omap.toString(), { varovani: (v) => console.error(`${embargo.id}: ${v}`) });
+  const obsah = { omap, ocd, jpg: await nahled(vysledek.obrazky[0], embargo.obrys) };
+  const soubory = {};
+  const velikosti = {};
+  for (const [pripona, data] of Object.entries(obsah)) {
+    soubory[pripona] = `${embargo.id}-${znacka}.${pripona}`;
+    velikosti[pripona] = data.length;
+    await writeFile(path.join(slozka.vystup, 'soubory', soubory[pripona]), data);
+  }
+  const datumDtm = (vysledek.zdrojeDtm || []).map((z) => z.datum).sort();
+  return {
+    vytvoreno: dnes, obdobi, otisk: otiskEmbarga(embargo), soubory, velikosti,
+    dtm: datumDtm[0] || null, podilDtm: vysledek.podilKompletniDtm ?? 0,
+  };
+}
+
+const { embarga } = await json(path.join(slozka.vstup, 'embarga.json'));
+if (!embarga?.length) throw new Error('Seznam embarg je prázdný, radši nic neměním.');
+const vynechane = new Set(await json(new URL('./vynechane.json', import.meta.url)));
+const stary = await json(path.join(slozka.vstup, 'prehled.json')).catch((chyba) => {
+  if (chyba.code !== 'ENOENT') throw chyba;
+  return {};
+});
+const { mapy = {}, pokusy = {} } = stary;
+const smazat = [...(stary.kVymazani || [])]; // nahrazené minule, otevřené stránky je mohly ještě potřebovat
+const kVymazani = [];
+const selhani = [];
+
+const platna = embarga.filter((e) => e.do >= dnes && e.obrys.length > 2 && jeSprint(e) && !vynechane.has(e.id));
+const platnaId = new Set(platna.map((e) => String(e.id)));
+for (const id of Object.keys(mapy).filter((k) => !platnaId.has(k))) {
+  smazat.push(...Object.values(mapy[id].soubory));
+  delete mapy[id];
+}
+for (const id of Object.keys(pokusy).filter((k) => !platnaId.has(k))) delete pokusy[id];
+
+const naRade = platna.filter((e) => {
+  if (volby.jen) return String(e.id) === volby.jen;
+  const [mapa, pokus, otisk] = [mapy[e.id], pokusy[e.id], otiskEmbarga(e)];
+  if (mapa?.obdobi === obdobi && mapa.otisk === otisk) return false;
+  return !(pokus?.obdobi === obdobi && pokus.otisk === otisk && (pokus.trvale || pokus.pocet >= MAX_POKUSU));
+}).slice(0, MAX_MAP);
+if (volby.jen && !naRade.length) throw new Error(`Platné sprintové embargo ${volby.jen} v seznamu není.`);
+
+await mkdir(path.join(slozka.vystup, 'soubory'), { recursive: true });
+for (const [i, embargo] of naRade.entries()) {
+  if (i) await pockej(Number(volby.pauza ?? PAUZA));
+  console.error(`\n=== ${embargo.id} ${embargo.nazev} (${i + 1} / ${naRade.length})`);
+  const vysledek = spustSprintovku(embargo);
+  try {
+    if (vysledek.stav !== 'hotovo') {
+      throw new Error([vysledek.stav, vysledek.chyba, ...(vysledek.chybi || []).map((c) => c.text)].filter(Boolean).join(': '));
+    }
+    const nova = await dokonci(embargo, vysledek);
+    if (mapy[embargo.id]) kVymazani.push(...Object.values(mapy[embargo.id].soubory));
+    mapy[embargo.id] = nova;
+    delete pokusy[embargo.id];
+  } catch (chyba) {
+    // Neúplná mapa se nezveřejní, na webu zůstane předchozí.
+    selhani.push(`${embargo.id} ${embargo.nazev}: ${chyba.message}`);
+    const otisk = otiskEmbarga(embargo);
+    const minule = pokusy[embargo.id];
+    const stejne = minule?.obdobi === obdobi && minule.otisk === otisk;
+    pokusy[embargo.id] = {
+      obdobi, otisk, pocet: (stejne ? minule.pocet : 0) + 1, trvale: vysledek.stav !== 'hotovo' && !vysledek.opakovat,
+    };
+  }
+}
+
+const zmena = naRade.length > 0 || smazat.length > 0;
+await writeFile(path.join(slozka.vystup, 'prehled.json'), JSON.stringify({ aktualizovano: ted.toISOString(), mapy, pokusy, kVymazani }));
+await writeFile(path.join(slozka.vystup, 'smazat.txt'), smazat.map((s) => `${s}\n`).join(''));
+if (process.env.GITHUB_OUTPUT) {
+  await appendFile(process.env.GITHUB_OUTPUT, `zmena=${zmena}\nselhalo=${selhani.length}\n`);
+}
+selhani.forEach((s) => console.error(`::warning::${s.replace(/\s+/g, ' ')}`));
+console.error(`\nNové mapy: ${naRade.length - selhani.length}, nepovedlo se: ${selhani.length}, ke smazání: ${smazat.length}`);
+process.exit(0); // knihovny omapy můžou držet otevřená vlákna

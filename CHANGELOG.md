@@ -1,5 +1,9 @@
 # Změny
 
+## 31. 12. 2026
+- Hotová mapa prostoru u sprintových embarg: náhled a stažení pro OOMapper a OCAD, s vyznačeným embargem. Vytváří se automaticky Sprintovkou z omapa.cz a obnovuje jednou za měsíc.
+- Map starter se u map mimo Česko otevře rovnou s připraveným územím.
+
 ## 29. 12. 2026
 - Odkaz na omapa.cz, který rovnou otevře okolí embarga nebo mapy ve Stahovači podkladů i ve Sprintovce, u map mimo Česko odkaz na Map starter.
 - Celý archiv O-map včetně zahraničních map.

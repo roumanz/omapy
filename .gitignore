@@ -1,6 +1,9 @@
 # Stažená data patří ČSOS, do repozitáře nepatří
 /web/data/
 
+# Hotové mapy ze Sprintovky, vytváří je workflow a leží jen na hostingu
+/web/mapy/
+
 # Balíčky k nahrání na hosting
 *.zip
 

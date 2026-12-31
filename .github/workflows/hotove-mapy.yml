@@ -1,0 +1,137 @@
+name: Hotové mapy ze Sprintovky
+
+# Denně zkontroluje platná sprintová embarga a vytvoří jen mapy, které chybí nebo jsou z minulého měsíce.
+# Ručně tlačítkem Run workflow, s číslem embarga vytvoří znovu právě tu jednu mapu.
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+    inputs:
+      jen:
+        description: Číslo embarga, které se má vytvořit znovu (nepovinné)
+        type: string
+
+permissions:
+  contents: read
+
+concurrency: hotove-mapy
+
+jobs:
+  podklady:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Stažení embarg a přehledu map z hostingu
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_LOGIN: ${{ secrets.FTP_LOGIN }}
+          FTP_HESLO: ${{ secrets.FTP_HESLO }}
+        run: |
+          uvozovky() { local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; }
+          stahni() {
+            printf 'user = "%s:%s"\n' "$(uvozovky "$FTP_LOGIN")" "$(uvozovky "$FTP_HESLO")" |
+              curl --config - --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 60 \
+                --retry 2 --output "$2" "ftp://$FTP_SERVER/$1"
+          }
+          mkdir vstup
+          stahni data/embarga.json vstup/embarga.json
+          # Kód 9 nebo 78: složka nebo soubor na hostingu ještě není. Jiná chyba všechno zastaví.
+          kod=0
+          stahni mapy/prehled.json vstup/prehled.json || kod=$?
+          if [[ $kod == 9 || $kod == 78 ]]; then
+            rm -f vstup/prehled.json
+            echo "Přehled map na hostingu ještě není."
+          elif [[ $kod != 0 ]]; then
+            exit "$kod"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vstup
+          path: vstup
+          retention-days: 1
+
+  # Tady běží cizí kód z omapa.cz, proto tenhle krok nemá přístup k heslům k hostingu.
+  vytvoreni:
+    needs: podklady
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    outputs:
+      zmena: ${{ steps.mapy.outputs.zmena }}
+      selhalo: ${{ steps.mapy.outputs.selhalo }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: vstup
+          path: vstup
+      - name: Příkaz omapa
+        run: |
+          curl --silent --show-error --fail --location --retry 3 --output omapa.zip https://omapa.cz/prikaz/omapa.zip
+          unzip -q omapa.zip
+      - name: Vytvoření map
+        id: mapy
+        env:
+          JEN: ${{ inputs.jen }}
+        run: |
+          if [[ -n "$JEN" && ! "$JEN" =~ ^[0-9]+$ ]]; then
+            echo "::error::Číslo embarga smí obsahovat jen číslice."
+            exit 1
+          fi
+          node hotove-mapy/vytvor.mjs --omapa omapa --vstup vstup --vystup vystup ${JEN:+--jen "$JEN"}
+          rm -rf vystup/rozpracovane
+      - if: steps.mapy.outputs.zmena == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: vystup
+          path: vystup
+          retention-days: 1
+
+  nahrani:
+    needs: vytvoreni
+    if: needs.vytvoreni.outputs.zmena == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vystup
+          path: vystup
+      - name: Nahrání přes šifrované FTP
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_LOGIN: ${{ secrets.FTP_LOGIN }}
+          FTP_HESLO: ${{ secrets.FTP_HESLO }}
+        run: |
+          uvozovky() { local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; }
+          ftp() {
+            printf 'user = "%s:%s"\n' "$(uvozovky "$FTP_LOGIN")" "$(uvozovky "$FTP_HESLO")" |
+              curl --config - --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 300 --retry 2 "$@"
+          }
+          jmeno='^[0-9]+-[0-9]{12}\.(omap|ocd|jpg)$'
+          shopt -s nullglob
+          for cesta in vystup/soubory/*; do
+            soubor=${cesta##*/}
+            [[ "$soubor" =~ $jmeno ]] || { echo "::error::Nečekaný soubor v balíčku."; exit 1; }
+            ftp --ftp-create-dirs --upload-file "$cesta" "ftp://$FTP_SERVER/mapy/$soubor"
+            echo "Nahráno: $soubor"
+          done
+          # Přehled jde až po mapách, aby neodkazoval na soubory, které na hostingu ještě nejsou.
+          jq -e .mapy vystup/prehled.json > /dev/null
+          ftp --ftp-create-dirs --upload-file vystup/prehled.json "ftp://$FTP_SERVER/mapy/prehled.json"
+          while read -r soubor; do
+            [[ "$soubor" =~ $jmeno ]] || continue
+            # Hvězdička: nevadí, když soubor na hostingu už není.
+            ftp --list-only --output /dev/null --quote "*DELE mapy/$soubor" "ftp://$FTP_SERVER/"
+            echo "Smazáno: $soubor"
+          done < vystup/smazat.txt
+      - name: Hlášení nepovedených map
+        if: needs.vytvoreni.outputs.selhalo != '0'
+        run: |
+          echo "::error::Některá mapa se nepovedla, podrobnosti jsou v kroku Vytvoření map. Na webu zůstala předchozí."
+          exit 1
