@@ -1237,7 +1237,7 @@ function naOmapu(z) {
   return obal;
 }
 
-/* ---------- Hotové mapy ze Sprintovky ---------- */
+/* ---------- Hotové mapy ---------- */
 
 let prehledHotovych = null;
 let hotove = {}; // naposledy načtený přehled pro značky v seznamu
@@ -1257,7 +1257,7 @@ function hotoveMapy() {
 const ZDROJ_INTERVALU = {
   mapa: ' podle mapy ohlášené k závodu na portálu ČSOS',
   oris: ' podle ORISu',
-  starsi: ' podle starší sprintové mapy ze stejného prostoru',
+  starsi: ' podle starší mapy ze stejného prostoru',
   vychozi: ', pořadatel interval zatím neuvedl',
 };
 
@@ -1274,10 +1274,10 @@ async function vypisHotovouMapu(tento) {
   if (detail !== tento) return; // mezitím uživatel otevřel jiné embargo
   const { embargo } = tento;
   if (!mapa) {
-    if (!jeSprint(embargo) || !jeAktualni(embargo) || !embargo.meze) return;
+    if (!jeAktualni(embargo) || !embargo.meze || !vCesku(embargo)) return;
     obal.append(
       prvek('h3', 'Hotová mapa prostoru'),
-      prvek('div', 'Zatím tu není. Mapy sprintových prostorů vznikají samy, automat je vytváří každou noc. Chybět může i proto, že si ji pořadatel nepřeje.'),
+      prvek('div', 'Zatím tu není. Mapy vznikají samy, automat jich každou noc vytvoří několik a začíná nejbližšími závody. Chybět může i proto, že si ji pořadatel nepřeje.'),
     );
     return;
   }
@@ -1288,8 +1288,11 @@ async function vypisHotovouMapu(tento) {
     return a;
   };
   const obrazek = `mapy/${mapa.soubory.jpg}`;
-  const zdroje = 'Zdroje: ČÚZK (CC BY 4.0, upraveno), DTM krajů ČR, © přispěvatelé OpenStreetMap (ODbL).';
-  const nahled = odkazObrazek('', embargo, { obrazek, popis: `Automatická mapa z omapa.cz, ${datum(mapa.vytvoreno)}. Není to mapa závodu.`, zdroje });
+  const lesni = mapa.druh === 'les';
+  const zdroje = lesni
+    ? 'Zdroje: ČÚZK (DMR 5G a ZABAGED, CC BY 4.0, upraveno).'
+    : 'Zdroje: ČÚZK (CC BY 4.0, upraveno), DTM krajů ČR, © přispěvatelé OpenStreetMap (ODbL).';
+  const nahled = odkazObrazek('', embargo, { obrazek, popis: `Automatická mapa ${lesni ? 's vrstevnicemi ' : ''}z omapa.cz, ${datum(mapa.vytvoreno)}. Není to mapa závodu.`, zdroje });
   nahled.append(prvek('img', undefined, { src: obrazek, alt: 'Zvětšit náhled mapy s vyznačeným embargem', loading: 'lazy' }));
   const soubory = prvek('div', undefined, { className: 'popup-odkazy' });
   soubory.append(mapa.soubory.zip ? 'Jen mapa:' : 'Stáhnout:', stahnout('OOMapper', 'omap'), stahnout('OCAD 2018 a novější', 'ocd'));
@@ -1297,16 +1300,16 @@ async function vypisHotovouMapu(tento) {
   if (mapa.soubory.zip) sPodklady.append('Mapa s podklady:', stahnout('ZIP pro OOMapper i OCAD', 'zip'));
   const podil = Math.round(mapa.podilDtm * 100);
   const vrstevnice = mapa.interval
-    ? ` Vrstevnice po ${mapa.interval.toLocaleString('cs-CZ')} m${ZDROJ_INTERVALU[mapa.intervalZdroj] || ''}.` : '';
-  const vznik = prvek('div', `Vytvořeno ${datum(mapa.vytvoreno)} Sprintovkou na `, { className: 'pod-nazvem' });
+    ? ` ${lesni ? `Měřítko 1:${mapa.meritko.toLocaleString('cs-CZ')}. ` : ''}Vrstevnice po ${mapa.interval.toLocaleString('cs-CZ')} m${ZDROJ_INTERVALU[mapa.intervalZdroj] || ''}.` : '';
+  const vznik = prvek('div', `Vytvořeno ${datum(mapa.vytvoreno)} ${lesni ? 'z dat ZABAGED a ze Stahovače podkladů' : 'Sprintovkou'} na `, { className: 'pod-nazvem' });
   vznik.append(
-    odkaz('omapa.cz', `${OMAPA}/sprintovka/`),
-    mapa.dtm
+    odkaz('omapa.cz', `${OMAPA}/${lesni ? 'stahovacpodkladu' : 'sprintovka'}/`),
+    lesni ? '. V mapě není hustota porostu, srázy, skály ani ploty, cesty a hranice lesa můžou být posunuté. ' : mapa.dtm
       ? `. Technická mapa kraje k ${datum(mapa.dtm)} je úplná na ${podil} % území, jinde můžou chybět ploty, zdi a průchody. `
       : '. Technická mapa kraje tu není, můžou chybět ploty, zdi a průchody. ',
     zdroje,
   );
-  vznik.append(' Mapa se sama obnovuje jednou za měsíc a také když se změní embargo nebo interval vrstevnic.');
+  vznik.append(' Mapa se sama obnovuje jednou za měsíc a také když se změní embargo, interval vrstevnic nebo měřítko.');
   if (mapa.soubory.zip) {
     vznik.append(` V ZIPu je mapa a k ní připojené ortofoto 25 cm, stínovaný reliéf, vrstevnice po 0,5 m${mapa.dtm ? ', katastr a technická mapa kraje' : ' a katastr'}. V OCADu mají vrstevnice i nadmořskou výšku.`);
   }

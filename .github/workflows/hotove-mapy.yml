@@ -1,6 +1,6 @@
-name: Hotové mapy ze Sprintovky
+name: Hotové mapy
 
-# Denně zkontroluje platná sprintová embarga a vytvoří jen mapy, které chybí nebo jsou z minulého měsíce.
+# Denně zkontroluje platná embarga a vytvoří jen mapy, které chybí nebo jsou z minulého měsíce.
 # Ručně tlačítkem Run workflow, s číslem embarga vytvoří znovu právě tu jednu mapu.
 on:
   schedule:
