@@ -59,18 +59,31 @@ function uzemi(obrys) {
     .map((b) => sit.inverse(b).map((c) => c.toFixed(6)).join(',')).join(';');
 }
 
-function spustSprintovku(embargo) {
+function spustSprintovku(embargo, zaznamSite) {
   const beh = spawnSync(process.execPath, [
+    '--import', new URL('./sit.mjs', import.meta.url).href,
     path.join(slozka.omapa, 'prikaz/omapa.mjs'), 'sprintovka', '--uzemi', uzemi(embargo.obrys),
     '--nazev', embargo.nazev.slice(0, 60), '--format', 'omap,png',
     '--vystup', path.join(slozka.vystup, 'rozpracovane', String(embargo.id)),
     ...(volby.zkouska ? ['--test', 'ano'] : []),
-  ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], timeout: LIMIT_BEHU, maxBuffer: 1 << 26 });
+  ], {
+    env: { ...process.env, ZAZNAM_SITE: zaznamSite }, encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit'], timeout: LIMIT_BEHU, maxBuffer: 1 << 26,
+  });
   try {
     return JSON.parse(beh.stdout);
   } catch {
     return { stav: 'selhalo', opakovat: true, chyba: beh.error?.message || `příkaz skončil kódem ${beh.status}` };
   }
+}
+
+/** Servery, které příkazu neodpověděly, například „ags.cuzk.cz ETIMEDOUT 3×“. */
+async function chybySite(zaznamSite) {
+  const pocty = new Map();
+  for (const radek of (await readFile(zaznamSite, 'utf8').catch(() => '')).split('\n').filter(Boolean)) {
+    pocty.set(radek, (pocty.get(radek) || 0) + 1);
+  }
+  return [...pocty].map(([chyba, pocet]) => `${chyba} ${pocet}×`).join(', ');
 }
 
 /** Zmenšený obrázek mapy s obrysem embarga. */
@@ -150,13 +163,16 @@ const naRade = platna.filter((e) => {
 if (volby.jen && !naRade.length) throw new Error(`Platné sprintové embargo ${volby.jen} v seznamu není.`);
 
 await mkdir(path.join(slozka.vystup, 'soubory'), { recursive: true });
+await mkdir(path.join(slozka.vystup, 'rozpracovane'), { recursive: true });
 for (const [i, embargo] of naRade.entries()) {
   if (i) await pockej(Number(volby.pauza ?? PAUZA));
   console.error(`\n=== ${embargo.id} ${embargo.nazev} (${i + 1} / ${naRade.length})`);
-  const vysledek = spustSprintovku(embargo);
+  const zaznamSite = path.join(slozka.vystup, 'rozpracovane', `${embargo.id}-sit.txt`);
+  const vysledek = spustSprintovku(embargo, zaznamSite);
   try {
     if (vysledek.stav !== 'hotovo') {
-      throw new Error([vysledek.stav, vysledek.chyba, ...(vysledek.chybi || []).map((c) => c.text)].filter(Boolean).join(': '));
+      const chybi = (vysledek.chybi || []).map((c) => `${c.zdroj} – ${c.text}`);
+      throw new Error([vysledek.stav, vysledek.chyba, ...chybi, await chybySite(zaznamSite)].filter(Boolean).join(': '));
     }
     const nova = await dokonci(embargo, vysledek);
     if (mapy[embargo.id]) kVymazani.push(...Object.values(mapy[embargo.id].soubory));
