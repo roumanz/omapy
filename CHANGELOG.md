@@ -1,6 +1,7 @@
 # Změny
 
 ## 31. 12. 2026
+- Lesní hotové mapy ukazují paseky a mladý porost podle výšky porostu z leteckých snímků ČÚZK.
 - Hotová mapa i jako ZIP pro další kreslení: k mapě pro OOMapper a OCAD je připojené ortofoto, stínovaný reliéf, podrobné vrstevnice, katastr a technická mapa kraje. Vrstevnice mají v OCADu nadmořskou výšku.
 - Hotové mapy pro OCAD jsou ve formátu OCAD 2018, takže je nemusí při otevření převádět.
 - Hotová mapa prostoru u sprintových embarg: náhled a stažení pro OOMapper a OCAD, s vyznačeným embargem. Vytváří se automaticky Sprintovkou z omapa.cz a obnovuje jednou za měsíc.

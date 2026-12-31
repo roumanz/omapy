@@ -1,12 +1,14 @@
 /**
  * Lesní mapa ISOM pro embargo. Stahovač podkladů z omapa.cz dá vyhlazené vrstevnice, cesty, vodu, porost a budovy
- * doplní ZABAGED a dostanou mapové symboly. Území větší než limit Stahovače se rozdělí na díly a vrstevnice se spojí.
+ * doplní ZABAGED a dostanou mapové symboly. Paseky a mladý porost určí výška porostu (porost.mjs).
+ * Území větší než limit Stahovače se rozdělí na díly a vrstevnice se spojí.
  *
  * Moduly omapa.cz, které se tu používají přímo, se můžou změnit. Pak mapa nevznikne a na webu zůstane předchozí.
  */
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as pockej } from 'node:timers/promises';
+import { porostVLese } from './porost.mjs';
 
 const MAX_DIL = 4990; // m, Stahovač dovolí 5000 i s okrajem
 const OKRAJ_STAHOVACE = 50; // m, přidá si ho sám na každou stranu
@@ -16,6 +18,7 @@ const NA_SVU = 0.02;
 
 const ZABAGED = 'https://ags.cuzk.cz/arcgis/rest/services/ZABAGED_POLOHOPIS/MapServer';
 const NA_DOTAZ = 1000;
+const LES = 'les'; // do mapy se nekreslí, les je bílý, jen se v něm hledají paseky a mladý porost
 
 /** Vrstvy ZABAGED podle názvu, čísla se můžou změnit. Symbol je kód ISOM, nebo funkce, která ho určí z atributů. */
 const VRSTVY = {
@@ -27,6 +30,7 @@ const VRSTVY = {
   'Areál účelové zástavby': '403', // leží pod ostatními plochami, bez něj by dvory vypadaly jako les
   'Ostatní plocha v sídlech': '520',
   Hřbitov: '520',
+  'Lesní půda se stromy': LES,
   'Lesní půda s křovinatým porostem': '406',
   Skládka: '403',
   'Povrchová těžba, lom': '403',
@@ -173,20 +177,24 @@ export function spojVrstevnice(podleDilu, dily, svy, orizniCaru) {
   return { cary, naSvech, volne, maxMezera };
 }
 
-async function dotaz(adresa) {
+async function stahni(adresa, zpracuj) {
   for (let pokus = 0; ; pokus++) {
     try {
       const r = await fetch(adresa, { headers: { 'User-Agent': 'EmbargaBot/1.0' }, signal: AbortSignal.timeout(90_000) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const data = await r.json();
-      if (data.error) throw new Error(data.error.message);
-      return data;
+      return await zpracuj(r);
     } catch (chyba) {
-      if (pokus >= 2) throw new Error(`ZABAGED: ${chyba.message}`);
+      if (pokus >= 2) throw new Error(`${new URL(adresa).pathname.split('/').at(-3)}: ${chyba.message}`);
       await pockej(5000 * (pokus + 1) ** 2);
     }
   }
 }
+
+const dotaz = (adresa) => stahni(adresa, async (r) => {
+  const data = await r.json();
+  if (data.error) throw new Error(data.error.message);
+  return data;
+});
 
 /** Prvky ze ZABAGED s mapovými symboly, oříznuté na území. Vrstvy se stahují po jedné. */
 async function prvkyZabaged(o, { orizniCaru, orizniObrys }) {
@@ -253,6 +261,7 @@ export async function vytvorLesniMapu(zadani, { omapa, slozka, zOmapy, spust, pa
   const { nactiModel } = await zOmapy('js/omap/deklinace.js');
   const { sestavOmap } = await zOmapy('js/omap/sestaveni.js');
   const { prvkyTiraze, pripravTiraz } = await zOmapy('js/omap/tiraz.js');
+  const { nactiTiff } = await zOmapy('js/zdroje/tiff.js');
   const { obrazekMapy } = await zOmapy('js/sprintovka/obrazek.js');
   const { DISCIPLINY } = await zOmapy('js/konfigurace.js');
 
@@ -284,13 +293,31 @@ export async function vytvorLesniMapu(zadani, { omapa, slozka, zOmapy, spust, pa
     }),
   ];
 
+  const les = prvky.filter((p) => p.kod === LES).map((p) => p.obrysy);
+  const doMapy = prvky.filter((p) => p.kod !== LES);
+  let porost = true;
+  try {
+    const plochyVLese = await porostVLese(o, les, {
+      nactiTiff,
+      stahni: (adresa) => stahni(adresa, async (r) => {
+        if (!/tiff/.test(r.headers.get('content-type'))) throw new Error('služba nevrátila rastr');
+        return r.arrayBuffer();
+      }),
+    });
+    doMapy.push(...plochyVLese);
+    console.error(`Porost v lese: ${plochyVLese.length} ploch`);
+  } catch (chyba) {
+    porost = false; // mapa je použitelná i bez pasek a mladého porostu
+    console.error(`::warning::${nazev}: mapa je bez pasek a mladého porostu (${chyba.message})`);
+  }
+
   await nactiModel();
   const georef = vytvorGeoreferenci(o, meritko);
   const sadaSymbolu = await readFile(path.join(omapa, d.meritka[meritko].sadaSymbolu), 'utf8');
   const tiraz = pripravTiraz(sadaSymbolu);
-  prvky.push(...prvkyTiraze(o, georef, { nazev, meritko, interval, d }, new Set(['mapove', 'zabaged'])));
+  doMapy.push(...prvkyTiraze(o, georef, { nazev, meritko, interval, d }, new Set(['mapove', 'zabaged'])));
   const omap = sestavOmap({
-    sadaSymbolu, georef, podklady: [], casti: [{ nazev: 'default layer', prvky }],
+    sadaSymbolu, georef, podklady: [], casti: [{ nazev: 'default layer', prvky: doMapy }],
     vlastniSymboly: tiraz.symboly, vlastniBarvy: tiraz.barvy,
   }).replace('Mapoval a kreslil: [doplnit]', 'Vznikla automaticky, v terénu ji nikdo neověřil, není to mapa závodu')
     .replace('Stav: [doplnit]', `Vytvořeno: ${datum}`)
@@ -298,13 +325,13 @@ export async function vytvorLesniMapu(zadani, { omapa, slozka, zOmapy, spust, pa
 
   const rohy = [[o.minX, o.minY], [o.maxX, o.minY], [o.maxX, o.maxY], [o.minX, o.maxY]].map((b) => doWGS84(...b));
   const png = await obrazekMapy(omap, {
-    format: 'png', obrys: rohy, georef, nazev, meritko, interval, zdroje: 'ČÚZK (DMR 5G, ZABAGED), CC BY 4.0. Není to mapa závodu.',
+    format: 'png', obrys: rohy, georef, nazev, meritko, interval, zdroje: 'ČÚZK (DMR 5G, DMP, ZABAGED), CC BY 4.0. Není to mapa závodu.',
   });
   const [souborMapy, souborObrazku] = ['les.omap', 'les.png'].map((s) => path.join(slozka, s));
   await writeFile(souborMapy, omap);
   await writeFile(souborObrazku, Buffer.from(await png.blob.arrayBuffer()));
   return {
-    stav: 'hotovo', soubory: [souborMapy, souborObrazku],
+    stav: 'hotovo', porost, soubory: [souborMapy, souborObrazku],
     obrazky: [{ soubor: souborObrazku, mapaPx: png.mapa, rohy: png.rohy.map((r) => r.join(',')).join(';') }],
   };
 }

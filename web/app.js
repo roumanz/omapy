@@ -1290,7 +1290,7 @@ async function vypisHotovouMapu(tento) {
   const obrazek = `mapy/${mapa.soubory.jpg}`;
   const lesni = mapa.druh === 'les';
   const zdroje = lesni
-    ? 'Zdroje: ČÚZK (DMR 5G a ZABAGED, CC BY 4.0, upraveno).'
+    ? `Zdroje: ČÚZK (DMR 5G, ${mapa.porost ? 'DMP, ' : ''}ZABAGED, CC BY 4.0, upraveno).`
     : 'Zdroje: ČÚZK (CC BY 4.0, upraveno), DTM krajů ČR, © přispěvatelé OpenStreetMap (ODbL).';
   const nahled = odkazObrazek('', embargo, { obrazek, popis: `Automatická mapa ${lesni ? 's vrstevnicemi ' : ''}z omapa.cz, ${datum(mapa.vytvoreno)}. Není to mapa závodu.`, zdroje });
   nahled.append(prvek('img', undefined, { src: obrazek, alt: 'Zvětšit náhled mapy s vyznačeným embargem', loading: 'lazy' }));
@@ -1301,10 +1301,10 @@ async function vypisHotovouMapu(tento) {
   const podil = Math.round(mapa.podilDtm * 100);
   const vrstevnice = mapa.interval
     ? ` ${lesni ? `Měřítko 1:${mapa.meritko.toLocaleString('cs-CZ')}. ` : ''}Vrstevnice po ${mapa.interval.toLocaleString('cs-CZ')} m${ZDROJ_INTERVALU[mapa.intervalZdroj] || ''}.` : '';
-  const vznik = prvek('div', `Vytvořeno ${datum(mapa.vytvoreno)} ${lesni ? 'z dat ZABAGED a ze Stahovače podkladů' : 'Sprintovkou'} na `, { className: 'pod-nazvem' });
+  const vznik = prvek('div', `Vytvořeno ${datum(mapa.vytvoreno)} ${lesni ? 'z dat ČÚZK a ze Stahovače podkladů' : 'Sprintovkou'} na `, { className: 'pod-nazvem' });
   vznik.append(
     odkaz('omapa.cz', `${OMAPA}/${lesni ? 'stahovacpodkladu' : 'sprintovka'}/`),
-    lesni ? '. V mapě není hustota porostu, srázy, skály ani ploty, cesty a hranice lesa můžou být posunuté. ' : mapa.dtm
+    lesni ? `. ${mapa.porost ? 'Paseky a zelená (porost asi do 6 m) jsou odhad podle výšky porostu z leteckých snímků, hustotu vyššího lesa ani podrost mapa neukazuje.' : 'V mapě není hustota porostu.'} Chybí srázy, skály i ploty, cesty a hranice lesa můžou být posunuté. ` : mapa.dtm
       ? `. Technická mapa kraje k ${datum(mapa.dtm)} je úplná na ${podil} % území, jinde můžou chybět ploty, zdi a průchody. `
       : '. Technická mapa kraje tu není, můžou chybět ploty, zdi a průchody. ',
     zdroje,

@@ -62,7 +62,8 @@ Workflow `.github/workflows/nasazeni.yml` po každé změně složky `web` ve v�
 
 Workflow `.github/workflows/hotove-mapy.yml` jednou denně zkontroluje platná embarga a pomocí [příkazu omapa](https://omapa.cz/prikaz/NAVOD.md) vytvoří mapy, které chybí, jsou z minulého měsíce nebo se jim změnilo embargo. Do mapy zakreslí obrys embarga a na hosting do složky `mapy` nahraje `.omap`, `.ocd`, náhled a přehled `prehled.json`. Používá stejné FTP secrets jako nasazení.
 
-- Sprintové mapy dělá Sprintovka. Lesní mapy skládá `hotove-mapy/les.mjs`: vrstevnice bere ze Stahovače podkladů, cesty, vodu, porost a budovy ze ZABAGED a převádí je na symboly ISOM. Hustotu porostu, srázy, skály ani ploty neobsahují.
+- Sprintové mapy dělá Sprintovka. Lesní mapy skládá `hotove-mapy/les.mjs`: vrstevnice bere ze Stahovače podkladů, cesty, vodu, porost a budovy ze ZABAGED a převádí je na symboly ISOM. Srázy, skály ani ploty neobsahují.
+- Porost v lese určuje `hotove-mapy/porost.mjs` podle výšky: povrch (DMP) minus terén (DMR 5G). Do 1,5 m je paseka (403), do 6 m mladý porost (408), vyšší les zůstává bílý, protože podrost ze snímků vidět není. Plochy pod 600 m² a pruhy užší než 18 m se vynechávají. Když služba ČÚZK neodpoví, mapa vznikne bez porostu.
 - Stahovač zvládne území do 5 km na delší straně. Větší prostor se rozdělí na díly s překryvem a vrstevnice se na švech spojí. Když nenavazují, mapa nevznikne.
 - Portál vede některé sprinty jako běžný OB. Poznají se podle ohlášené mapy, nebo podle disciplíny v ORISu a plochy do 1,5 km².
 - Za jednu noc proběhne nejvýš 12 běhů příkazu (sprintová mapa s balíčkem potřebuje dva), začíná se nejbližšími závody. Embarga se stejným prostorem sdílejí jeden výpočet.
