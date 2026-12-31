@@ -2,6 +2,8 @@
 
 ## 31. 12. 2026
 - Hotová mapa prostoru u sprintových embarg: náhled a stažení pro OOMapper a OCAD, s vyznačeným embargem. Vytváří se automaticky Sprintovkou z omapa.cz a obnovuje jednou za měsíc.
+- Interval vrstevnic 2 nebo 2,5 m podle mapy závodu na portálu ČSOS, ORISu nebo starší sprintové mapy stejného prostoru.
+- Ikonka hotové mapy v seznamu embarg a vysvětlení, kdy mapy vznikají.
 - Map starter se u map mimo Česko otevře rovnou s připraveným územím.
 
 ## 29. 12. 2026

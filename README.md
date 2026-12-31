@@ -64,6 +64,7 @@ Workflow `.github/workflows/hotove-mapy.yml` jednou denně zkontroluje platná s
 
 - Mapy vznikají po jedné. Neúplná se nezveřejní, na webu zůstane předchozí a zkusí se to další den, nejvýš třikrát za měsíc.
 - Nová data krajů vycházejí ke konci měsíce, obnovuje se proto od 3. dne.
+- Interval vrstevnic (2 nebo 2,5 m) určí první zdroj, který ho zná: mapa ohlášená na portálu ČSOS ke stejnému závodu, popis mapy v ORISu, nejnovější sprintová mapa stejného prostoru. Jinak platí 2 m. Kontroluje se každou noc a při změně se mapa vytvoří znovu.
 - Jednu mapu jde vytvořit znovu ručně: Actions → Hotové mapy ze Sprintovky → Run workflow a číslo embarga.
 - Když si pořadatel mapu nepřeje, přidej číslo embarga do `hotove-mapy/vynechane.json` a spusť workflow. Mapa z webu zmizí a nová nevznikne.
 - Příkaz z omapa.cz běží v samostatném kroku, který nemá přístup k heslům.

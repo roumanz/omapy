@@ -14,6 +14,7 @@ import { setTimeout as pockej } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { doplnEmbargo } from './embargo.mjs';
+import { pripravIntervaly } from './vrstevnice.mjs';
 
 const PRESAH = 200; // m kolem embarga na každou stranu
 const MAX_POKUSU = 3; // za měsíc, pak se čeká na nová data
@@ -46,7 +47,7 @@ const znacka = ted.toISOString().slice(0, 16).replace(/\D/g, '');
 
 const json = async (cesta) => JSON.parse(await readFile(cesta, 'utf8'));
 const jeSprint = (e) => e.sport === 'sprint' || /sprint/i.test(e.nazev); // stejně to poznává web/app.js
-const otiskEmbarga = (e) => createHash('sha256').update(JSON.stringify([e.nazev, e.klub, e.do, e.obrys])).digest('hex').slice(0, 12);
+const otiskEmbarga = (e) => createHash('sha256').update(JSON.stringify([e.nazev, e.klub, e.do, e.obrys, e.interval])).digest('hex').slice(0, 12);
 
 /** Obdélník kolem embarga v síti S-JTSK, ve které Sprintovka mapy ořezává. */
 function uzemi(obrys) {
@@ -63,7 +64,7 @@ function spustSprintovku(embargo, zaznamSite) {
   const beh = spawnSync(process.execPath, [
     '--import', new URL('./sit.mjs', import.meta.url).href,
     path.join(slozka.omapa, 'prikaz/omapa.mjs'), 'sprintovka', '--uzemi', uzemi(embargo.obrys),
-    '--nazev', embargo.nazev.slice(0, 60), '--format', 'omap,png',
+    '--nazev', embargo.nazev.slice(0, 60), '--format', 'omap,png', '--interval', String(embargo.interval),
     '--vystup', path.join(slozka.vystup, 'rozpracovane', String(embargo.id)),
     ...(volby.zkouska ? ['--test', 'ano'] : []),
   ], {
@@ -130,6 +131,7 @@ async function dokonci(embargo, vysledek) {
   const datumDtm = (vysledek.zdrojeDtm || []).map((z) => z.datum).sort();
   return {
     vytvoreno: dnes, obdobi, otisk: otiskEmbarga(embargo), soubory, velikosti,
+    interval: embargo.interval, intervalZdroj: embargo.intervalZdroj,
     dtm: datumDtm[0] || null, podilDtm: vysledek.podilKompletniDtm ?? 0,
   };
 }
@@ -153,6 +155,21 @@ for (const id of Object.keys(mapy).filter((k) => !platnaId.has(k))) {
   delete mapy[id];
 }
 for (const id of Object.keys(pokusy).filter((k) => !platnaId.has(k))) delete pokusy[id];
+
+// Interval vrstevnic se kontroluje pokaždé, pořadatel ho často zveřejní až krátce před závodem.
+let zjistiInterval = null;
+for (const e of platna) {
+  try {
+    zjistiInterval ??= await pripravIntervaly(platna);
+    const { interval, zdroj } = await zjistiInterval(e);
+    Object.assign(e, { interval, intervalZdroj: zdroj });
+  } catch (chyba) {
+    // Zdroj neodpověděl: platí, co se zjistilo minule, ať se kvůli výpadku mapa nepředělává.
+    console.error(`::warning::${e.id}: interval vrstevnic se nepodařilo zjistit (${chyba.message})`);
+    Object.assign(e, { interval: mapy[e.id]?.interval ?? 2, intervalZdroj: mapy[e.id]?.intervalZdroj ?? 'vychozi' });
+  }
+  console.error(`${e.id} ${e.nazev}: vrstevnice po ${e.interval} m (${e.intervalZdroj})`);
+}
 
 const naRade = platna.filter((e) => {
   if (volby.jen) return String(e.id) === volby.jen;

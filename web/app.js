@@ -361,6 +361,7 @@ async function nacti() {
   $('pocet').textContent = 'Načítám…';
   let casti;
   try {
+    if (jmenoRezimu === 'embarga') hotove = await hotoveMapy().catch((chyba) => { console.error(chyba); return {}; });
     const soubory = rezim.soubory($('f-rok').value);
     casti = rezim.staciCast
       ? await stahniDostupne(soubory, aktualniRezim.klic)
@@ -497,6 +498,7 @@ function radek(z) {
       if (!z.obrys.length) td.append(' (na portálu chybí obrys)');
       const pod = druh(z).podNazvem?.(z);
       if (pod) td.append(prvek('div', pod, { className: 'pod-nazvem' }));
+      if (druh(z) === REZIMY.embarga && hotove[z.id]) td.append(prvek('div', 'Hotová mapa', { className: 'pod-nazvem ma-mapu' }));
     } else {
       td.append(s.obsah ? s.obsah(z) : z[s.klic] || '–');
     }
@@ -1238,6 +1240,7 @@ function naOmapu(z) {
 /* ---------- Hotové mapy ze Sprintovky ---------- */
 
 let prehledHotovych = null;
+let hotove = {}; // naposledy načtený přehled pro značky v seznamu
 
 /** Hotové mapy podle čísla embarga. Vytváří je workflow hotove-mapy, bez něj přehled na webu není. */
 function hotoveMapy() {
@@ -1251,6 +1254,13 @@ function hotoveMapy() {
   return prehledHotovych;
 }
 
+const ZDROJ_INTERVALU = {
+  mapa: ' podle mapy ohlášené k závodu na portálu ČSOS',
+  oris: ' podle ORISu',
+  starsi: ' podle starší sprintové mapy ze stejného prostoru',
+  vychozi: ', pořadatel interval zatím neuvedl',
+};
+
 async function vypisHotovouMapu(tento) {
   const obal = $('d-hotova');
   obal.replaceChildren();
@@ -1261,9 +1271,16 @@ async function vypisHotovouMapu(tento) {
     console.error(chyba);
     return;
   }
-  if (!mapa || detail !== tento) return; // mezitím uživatel otevřel jiné embargo
-
+  if (detail !== tento) return; // mezitím uživatel otevřel jiné embargo
   const { embargo } = tento;
+  if (!mapa) {
+    if (!jeSprint(embargo) || !jeAktualni(embargo) || !embargo.meze) return;
+    obal.append(
+      prvek('h3', 'Hotová mapa prostoru'),
+      prvek('div', 'Zatím tu není. Mapy sprintových prostorů vznikají samy, automat je vytváří každou noc. Chybět může i proto, že si ji pořadatel nepřeje.'),
+    );
+    return;
+  }
   const jmeno = ['mapa', ...slova(embargo.nazev), 'embargo'].join('-');
   const stahnout = (popis, pripona) => {
     const a = odkaz(`${popis} (${(mapa.velikosti[pripona] / 1e6).toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} MB)`, `mapy/${mapa.soubory[pripona]}`);
@@ -1277,6 +1294,8 @@ async function vypisHotovouMapu(tento) {
   const soubory = prvek('div', undefined, { className: 'popup-odkazy' });
   soubory.append('Stáhnout:', stahnout('OOMapper', 'omap'), stahnout('OCAD 12 a novější', 'ocd'));
   const podil = Math.round(mapa.podilDtm * 100);
+  const vrstevnice = mapa.interval
+    ? ` Vrstevnice po ${mapa.interval.toLocaleString('cs-CZ')} m${ZDROJ_INTERVALU[mapa.intervalZdroj] || ''}.` : '';
   const vznik = prvek('div', `Vytvořeno ${datum(mapa.vytvoreno)} Sprintovkou na `, { className: 'pod-nazvem' });
   vznik.append(
     odkaz('omapa.cz', `${OMAPA}/sprintovka/`),
@@ -1285,8 +1304,9 @@ async function vypisHotovouMapu(tento) {
       : '. Technická mapa kraje tu není, můžou chybět ploty, zdi a průchody. ',
     zdroje,
   );
+  vznik.append(' Mapa se sama obnovuje jednou za měsíc a také když se změní embargo nebo interval vrstevnic.');
   const text = prvek('div');
-  text.append(prvek('p', 'Vznikla automaticky, v terénu ji nikdo neověřil a není to mapa závodu.'), soubory, vznik);
+  text.append(prvek('p', `Vznikla automaticky, v terénu ji nikdo neověřil a není to mapa závodu.${vrstevnice}`), soubory, vznik);
   const telo = prvek('div', undefined, { className: 'hotova' });
   telo.append(nahled, text);
   obal.append(prvek('h3', 'Hotová mapa prostoru'), telo);
