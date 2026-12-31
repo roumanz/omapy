@@ -1293,6 +1293,7 @@ async function vypisHotovouMapu(tento) {
   nahled.append(prvek('img', undefined, { src: obrazek, alt: 'Zvětšit náhled mapy s vyznačeným embargem', loading: 'lazy' }));
   const soubory = prvek('div', undefined, { className: 'popup-odkazy' });
   soubory.append('Stáhnout:', stahnout('OOMapper', 'omap'), stahnout('OCAD 12 a novější', 'ocd'));
+  if (mapa.soubory.zip) soubory.append(stahnout('S podklady pro další kreslení', 'zip'));
   const podil = Math.round(mapa.podilDtm * 100);
   const vrstevnice = mapa.interval
     ? ` Vrstevnice po ${mapa.interval.toLocaleString('cs-CZ')} m${ZDROJ_INTERVALU[mapa.intervalZdroj] || ''}.` : '';
@@ -1305,6 +1306,9 @@ async function vypisHotovouMapu(tento) {
     zdroje,
   );
   vznik.append(' Mapa se sama obnovuje jednou za měsíc a také když se změní embargo nebo interval vrstevnic.');
+  if (mapa.soubory.zip) {
+    vznik.append(` Balíček s podklady obsahuje mapu pro oba programy a k ní připojené ortofoto 25 cm, stínovaný reliéf, vrstevnice po 0,5 m${mapa.dtm ? ', katastr a technickou mapu kraje' : ' a katastr'}.`);
+  }
   const text = prvek('div');
   text.append(prvek('p', `Vznikla automaticky, v terénu ji nikdo neověřil a není to mapa závodu.${vrstevnice}`), soubory, vznik);
   const telo = prvek('div', undefined, { className: 'hotova' });

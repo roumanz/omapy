@@ -1,6 +1,7 @@
 # Změny
 
 ## 31. 12. 2026
+- Hotová mapa i jako ZIP pro další kreslení: k mapě pro OOMapper a OCAD je připojené ortofoto, stínovaný reliéf, podrobné vrstevnice, katastr a technická mapa kraje.
 - Hotová mapa prostoru u sprintových embarg: náhled a stažení pro OOMapper a OCAD, s vyznačeným embargem. Vytváří se automaticky Sprintovkou z omapa.cz a obnovuje jednou za měsíc.
 - Interval vrstevnic 2 nebo 2,5 m podle mapy závodu na portálu ČSOS, ORISu nebo starší sprintové mapy stejného prostoru.
 - Ikonka hotové mapy v seznamu embarg a vysvětlení, kdy mapy vznikají.

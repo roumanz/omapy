@@ -20,7 +20,7 @@ Embargované prostory a archiv map pro orientační sporty v Česku na mapě i v
 - filtr podle období, klubu a názvu, v archivu i podle sportu, místa, vydavatele a čísla mapy
 - stažení obrysu embarga nebo mapy jako GPX a GeoJSON
 - odkaz na nástroje [omapa.cz](https://omapa.cz/), které rovnou otevřou okolí embarga nebo mapy: Stahovač podkladů, Sprintovka a mimo Česko Map starter
-- hotová mapa prostoru u platných sprintových embarg: náhled a soubory pro OOMapper a OCAD s vyznačeným embargem
+- hotová mapa prostoru u platných sprintových embarg: náhled, soubory pro OOMapper a OCAD s vyznačeným embargem a ZIP s připojenými podklady pro další kreslení
 - topografický a letecký podklad ČÚZK nebo OpenStreetMap
 - export vyfiltrovaného seznamu do CSV
 
@@ -63,6 +63,8 @@ Workflow `.github/workflows/nasazeni.yml` po každé změně složky `web` ve v�
 Workflow `.github/workflows/hotove-mapy.yml` jednou denně zkontroluje platná sprintová embarga a pomocí [příkazu omapa](https://omapa.cz/prikaz/NAVOD.md) vytvoří mapy, které chybí, jsou z minulého měsíce nebo se jim změnilo embargo. Do mapy zakreslí obrys embarga a na hosting do složky `mapy` nahraje `.omap`, `.ocd`, náhled a přehled `prehled.json`. Používá stejné FTP secrets jako nasazení.
 
 - Mapy vznikají po jedné. Neúplná se nezveřejní, na webu zůstane předchozí a zkusí se to další den, nejvýš třikrát za měsíc.
+- Ke každé mapě vznikne ZIP pro další kreslení: mapa pro oba programy a k ní připojené ortofoto 25 cm, stínovaný reliéf, vrstevnice po 0,5 m, katastr a technická mapa kraje. Podklady stahuje Stahovač z omapa.cz, sestavuje je `hotove-mapy/podklady.mjs`. ZIP má kolem 12 MB na km², obvykle 20 až 55 MB.
+- Když některý podklad chybí, zkusí se balíček ještě dvakrát, vždy po 15 minutách. Mapa se zveřejní i bez něj a další pokus přijde až s novou mapou.
 - Nová data krajů vycházejí ke konci měsíce, obnovuje se proto od 3. dne.
 - Interval vrstevnic (2 nebo 2,5 m) určí první zdroj, který ho zná: mapa ohlášená na portálu ČSOS ke stejnému závodu, popis mapy v ORISu, nejnovější sprintová mapa stejného prostoru. Jinak platí 2 m. Kontroluje se každou noc a při změně se mapa vytvoří znovu.
 - Jednu mapu jde vytvořit znovu ručně: Actions → Hotové mapy ze Sprintovky → Run workflow a číslo embarga.

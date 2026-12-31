@@ -55,7 +55,7 @@ jobs:
   vytvoreni:
     needs: podklady
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 350
     outputs:
       zmena: ${{ steps.mapy.outputs.zmena }}
       selhalo: ${{ steps.mapy.outputs.selhalo }}
@@ -96,7 +96,7 @@ jobs:
     needs: vytvoreni
     if: needs.vytvoreni.outputs.zmena == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -111,9 +111,9 @@ jobs:
           uvozovky() { local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; }
           ftp() {
             printf 'user = "%s:%s"\n' "$(uvozovky "$FTP_LOGIN")" "$(uvozovky "$FTP_HESLO")" |
-              curl --config - --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 300 --retry 2 "$@"
+              curl --config - --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 900 --retry 2 "$@"
           }
-          jmeno='^[0-9]+-[0-9]{12}\.(omap|ocd|jpg)$'
+          jmeno='^[0-9]+-[0-9]{12}\.(omap|ocd|jpg|zip)$'
           shopt -s nullglob
           for cesta in vystup/soubory/*; do
             soubor=${cesta##*/}
