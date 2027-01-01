@@ -78,9 +78,9 @@ function shodaNazvu(embargo, zavod) {
   return slova(embargo.nazev).filter((s) => nalezena.has(s)).length;
 }
 
-/** Závody embarga v ORISu: stejný den a klub, nejpodobnější název. */
-async function zavodyVOrisu(embargo) {
-  const den = Object.values(await oris('getEventList', { all: 1, datefrom: embargo.do, dateto: embargo.do, level: UROVNE }));
+/** Závody v ORISu: stejný klub jako embargo, daný den, nejpodobnější název. */
+async function zavodyVOrisu(embargo, datum = embargo.do) {
+  const den = Object.values(await oris('getEventList', { all: 1, datefrom: datum, dateto: datum, level: UROVNE }));
   const kandidati = den.filter((z) => z.Sport?.ID === '1' && z.Cancelled !== '1'
     && [z.Org1?.Abbr, z.Org2?.Abbr].includes(embargo.klub));
   const nejvic = Math.max(...kandidati.map((z) => shodaNazvu(embargo, z)));
@@ -89,6 +89,24 @@ async function zavodyVOrisu(embargo) {
     zavody.push(await oris('getEvent', { id: zavod.ID }));
   }
   return zavody;
+}
+
+const jeMaly = (embargo) => plochaKm2(embargo.obrys) <= MAX_SPRINT;
+const jeSprintVOrisu = (zavod) => SPRINT_V_ORISU.includes(zavod.Discipline?.ShortName);
+
+/**
+ * Sprint stejného klubu o den vedle, ke kterému patří tenhle malý prostor: embarga víkendu jsou někdy na portálu proti ORISu prohozená.
+ * Platí jen tehdy, když embargo ze dne sprintu existuje a je na sprint moc velké.
+ */
+async function prohozenySprint(embargo, embarga) {
+  for (const posun of [-1, 1]) {
+    const datum = new Date(Date.parse(embargo.do) + posun * 86_400_000).toISOString().slice(0, 10);
+    const tehoDne = embarga.filter((e) => e.klub === embargo.klub && e.do === datum);
+    if (!tehoDne.length || tehoDne.some(jeMaly)) continue;
+    const sprinty = (await zavodyVOrisu(embargo, datum)).filter(jeSprintVOrisu);
+    if (sprinty.length) return sprinty;
+  }
+  return [];
 }
 
 function bodUvnitr([x, y], obrys) {
@@ -143,10 +161,14 @@ export async function pripravParametry(embarga, jeSprint) {
   return async (embargo) => {
     const zavod = zavodPortalu.get(embargo.id);
     const mapy = zavod ? ohlasene.filter((m) => m.oris_event_id === zavod).sort((a, b) => b.id - a.id) : [];
-    const zavody = await zavodyVOrisu(embargo);
+    let zavody = await zavodyVOrisu(embargo);
+    if (!mapy.length && jeMaly(embargo) && !jeSprint(embargo) && !zavody.some(jeSprintVOrisu)) {
+      const sprinty = await prohozenySprint(embargo, embarga);
+      if (sprinty.length) zavody = sprinty;
+    }
     // Portál vede sprinty někdy jako běžný OB.
     const druh = jeSprint(embargo) || mapy.some((m) => m.map_sport === 'sprint')
-      || (!mapy.length && plochaKm2(embargo.obrys) <= MAX_SPRINT && zavody.some((z) => SPRINT_V_ORISU.includes(z.Discipline?.ShortName)))
+      || (!mapy.length && jeMaly(embargo) && zavody.some(jeSprintVOrisu))
       ? 'sprint' : 'les';
     const { intervaly, vychozi } = DRUHY[druh];
     const zdroje = [

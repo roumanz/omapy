@@ -65,7 +65,7 @@ Workflow `.github/workflows/hotove-mapy.yml` jednou denně zkontroluje platná e
 - Sprintové mapy dělá Sprintovka. Lesní mapy skládá `hotove-mapy/les.mjs`: vrstevnice bere ze Stahovače podkladů, cesty, vodu, porost a budovy ze ZABAGED a převádí je na symboly ISOM. Srázy, skály ani ploty neobsahují.
 - Porost v lese určuje `hotove-mapy/porost.mjs` podle výšky: povrch (DMP) minus terén (DMR 5G). Do 1,5 m je paseka (403), do 6 m mladý porost (408), vyšší les zůstává bílý, protože podrost ze snímků vidět není. Plochy pod 600 m² a pruhy užší než 18 m se vynechávají. Když služba ČÚZK neodpoví, mapa vznikne bez porostu.
 - Stahovač zvládne území do 5 km na delší straně. Větší prostor se rozdělí na díly s překryvem a vrstevnice se na švech spojí. Když nenavazují, mapa nevznikne.
-- Portál vede některé sprinty jako běžný OB. Poznají se podle ohlášené mapy, nebo podle disciplíny v ORISu a plochy do 1,5 km².
+- Portál vede některé sprinty jako běžný OB. Poznají se podle ohlášené mapy, nebo podle disciplíny v ORISu a plochy do 1,5 km². Když jsou embarga víkendu na portálu proti ORISu prohozená, přiřadí se malému prostoru sprint stejného klubu o den vedle.
 - Za jednu noc proběhne nejvýš 12 běhů příkazu (sprintová mapa s balíčkem potřebuje dva), začíná se nejbližšími závody. Embarga se stejným prostorem sdílejí jeden výpočet.
 - Mapy vznikají po jedné. Neúplná se nezveřejní, na webu zůstane předchozí a zkusí se to další den, nejvýš třikrát za měsíc.
 - Ke každé sprintové mapě vznikne ZIP pro další kreslení: mapa pro oba programy a k ní připojené ortofoto 25 cm, stínovaný reliéf, vrstevnice po 0,5 m, katastr a technická mapa kraje. Podklady stahuje Stahovač z omapa.cz, sestavuje je `hotove-mapy/podklady.mjs`. ZIP má kolem 12 MB na km², obvykle 20 až 55 MB.

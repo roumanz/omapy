@@ -3,6 +3,7 @@
 ## 1. 1. 2027
 - Typ, měřítko a ekvidistance mapy v seznamu archivu i u map v prostoru embarga. Lesní a sprintové mapy rozliší mapový klíč, i ve filtru sportů.
 - Názvy stažených hotových map: datum, závod, klub a číslo embarga.
+- Sprint se pozná i tehdy, když jsou embarga víkendu na portálu proti ORISu prohozená.
 
 ## 31. 12. 2026
 - Lesní hotové mapy ukazují paseky a mladý porost podle výšky porostu z leteckých snímků ČÚZK.
