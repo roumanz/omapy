@@ -129,13 +129,14 @@ $items = foreach ($e in Get-Portal ('id','title','patron','map_sport','embargo_u
 Save-Data 'embarga.json' 'embarga' $items
 
 $public = "state IN ('archived', 'saved_without_filing', 'approved', 'completed', 'finalized', 'final_change_requested')"
-$cols = 'id','title','patron','year','scale','map_sport','has_jpg','preview_identifier','locality','issued_by','area_size','shape_kml'
+$cols = 'id','title','patron','year','scale','map_sport','has_jpg','preview_identifier','locality','issued_by','area_size','map_type','equidistance','shape_kml'
 foreach ($p in @('2020',2020,9999), @('2015',2015,2019), @('2010',2010,2014), @('2000',2000,2009), @('1990',1990,1999), @('1980',1980,1989), @('1950',0,1979)) {
     $items = foreach ($e in Get-Portal $cols "$public AND year >= $($p[1]) AND year <= $($p[2])") {
         $preview = 'null'
         if ($e.has_jpg -and $e.preview_identifier -match '^[1-9]\d*[A-Za-z]?$') { $preview = '"' + $e.preview_identifier + '"' }
         '{"id":' + $e.id + ',"nazev":' + (Format-Text $e.title) + ',"klub":' + (Format-Text $e.patron) + ',"sport":' + (Format-Text $e.map_sport) +
-            ',"rok":' + $e.year + ',"meritko":' + [int]$e.scale + ',"nahled":' + $preview +
+            ',"rok":' + $e.year + ',"meritko":' + [int]$e.scale + ',"klic":' + (Format-Text $e.map_type) +
+            ',"ekvidistance":' + ([double]$e.equidistance).ToString([Globalization.CultureInfo]::InvariantCulture) + ',"nahled":' + $preview +
             ',"misto":' + (Format-Text "$($e.locality)".Trim(' ', '-')) + ',"vydavatel":' + (Format-Text "$($e.issued_by)".Trim(' ', '-')) +
             ',"plocha":' + [Math]::Round([double]$e.area_size, 2).ToString([Globalization.CultureInfo]::InvariantCulture) + ',"obrys":' + [Kml]::Outline($e.shape_kml) + '}'
     }

@@ -32,6 +32,8 @@ const datum = (iso) => (iso ? iso.split('-').reverse().map(Number).join('. ') : 
 const jeAktualni = (e) => e.do !== null && e.do >= dnes;
 const plochaKm = (m) => (m.plocha ? `${m.plocha.toLocaleString('cs-CZ')} km²` : '');
 const meritko = (m) => (m.meritko ? `1 : ${m.meritko.toLocaleString('cs-CZ')}` : '');
+// Nula a nesmyslně vysoká čísla znamenají, že ekvidistance na portálu není.
+const ekvidistance = (m) => (m.ekvidistance > 0 && m.ekvidistance <= 50 ? `${m.ekvidistance.toLocaleString('cs-CZ')} m` : '');
 const odkazPortal = (z) => `${PORTAL}/cs/maps/${z.id}/fusion`;
 const odkazNahled = (m) => (m.nahled ? `${PORTAL}/data/jpg/${encodeURIComponent(m.nahled)}.jpg` : '');
 const obrazekDoma = (z, pripona) => {
@@ -63,6 +65,13 @@ function odkazObrazek(text, z, hotova) {
     otevriProhlizec(z, hotova);
   });
   return a;
+}
+
+/** Typ mapy. Lesní a sprintovou mapu pro OB rozliší mapový klíč, u starých map v parcích a u jiných klíčů zůstává jen OB. */
+function typMapy(z) {
+  if (z.sport === 'foot' && z.klic === 'isom' && z.meritko > 5000) return 'Lesní OB';
+  if (z.sport === 'foot' && z.klic === 'issprom' && z.meritko <= 5000) return SPORTY.sprint;
+  return SPORTY[z.sport] || z.sport || 'Neurčeno';
 }
 
 /* ---------- Co se liší mezi embargy a archivem ---------- */
@@ -99,7 +108,7 @@ const REZIMY = {
     hledat: 'Název, místo, vydavatel',
     razeni: { podle: 'rok', smer: -1 },
     varovatPoDnech: 10,
-    sport: (z) => SPORTY[z.sport] || z.sport || 'Neurčeno',
+    sport: typMapy,
     typ: () => 'mapa',
     soubory: (v) => {
       const [od, po] = v.split('-').map(Number);
@@ -115,16 +124,18 @@ const REZIMY = {
       { klic: 'klub', nadpis: 'Klub' },
       { nadpis: 'Náhled', obsah: (z) => odkazObrazek('Náhled', z) },
     ],
+    typMapy: (z) => [typMapy(z), meritko(z), ekvidistance(z) && `E ${ekvidistance(z)}`].filter(Boolean).join(', '),
     podNazvem: (z) => [z.misto, plochaKm(z)].filter(Boolean).join(', '),
     popis: (z) => [
-      [`Rok: ${z.rok}`, meritko(z) && `měřítko ${meritko(z)}`, plochaKm(z) && `plocha ${plochaKm(z)}`].filter(Boolean).join(', '),
+      [`Rok: ${z.rok}`, meritko(z) && `měřítko ${meritko(z)}`, ekvidistance(z) && `ekvidistance ${ekvidistance(z)}`, plochaKm(z) && `plocha ${plochaKm(z)}`].filter(Boolean).join(', '),
       z.misto && `Místo: ${z.misto}`,
       z.vydavatel && `Vydavatel: ${z.vydavatel}`,
     ].filter(Boolean),
     csv: {
       soubor: 'archiv-map.csv',
-      hlavicka: ['Rok', 'Mapa', 'Místo', 'Klub', 'Vydavatel', 'Sport', 'Měřítko', 'Plocha (km²)', 'Číslo', 'Náhled', 'Odkaz'],
+      hlavicka: ['Rok', 'Mapa', 'Místo', 'Klub', 'Vydavatel', 'Sport', 'Měřítko', 'Ekvidistance (m)', 'Plocha (km²)', 'Číslo', 'Náhled', 'Odkaz'],
       radek: (z) => [z.rok, z.nazev, z.misto, z.klub, z.vydavatel, sport(z), z.meritko || '',
+        ekvidistance(z) ? String(z.ekvidistance).replace('.', ',') : '',
         z.plocha ? String(z.plocha).replace('.', ',') : '', z.id, odkazNahled(z), odkazPortal(z)],
     },
     vypln: 0.07,
@@ -496,6 +507,8 @@ function radek(z) {
     if (s.klic === 'nazev') {
       td.append(prvek('button', z.nazev, { type: 'button' }));
       if (!z.obrys.length) td.append(' (na portálu chybí obrys)');
+      const typ = druh(z).typMapy?.(z);
+      if (typ) td.append(prvek('div', typ, { className: 'typ-mapy' }));
       const pod = druh(z).podNazvem?.(z);
       if (pod) td.append(prvek('div', pod, { className: 'pod-nazvem' }));
       if (druh(z) === REZIMY.embarga && hotove[z.id]) td.append(prvek('div', 'Hotová mapa', { className: 'pod-nazvem ma-mapu' }));
@@ -1209,7 +1222,7 @@ function uzemiProOmapu(z) {
 }
 
 /** Embarga druh závodu neuvádějí spolehlivě, sprint se u nich pozná podle názvu. */
-const jeSprint = (z) => z.sport === 'sprint' || (druh(z) === REZIMY.embarga && /sprint/i.test(z.nazev));
+const jeSprint = (z) => z.sport === 'sprint' || (druh(z) === REZIMY.archiv && typMapy(z) === SPORTY.sprint) || (druh(z) === REZIMY.embarga && /sprint/i.test(z.nazev));
 
 /** Řádek s odkazy na nástroje omapa.cz, které rovnou otevřou území záznamu. Bez obrysu je prázdný. */
 function naOmapu(z) {

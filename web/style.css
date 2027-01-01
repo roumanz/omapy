@@ -106,6 +106,7 @@ tbody tr.stary td:first-child { color: var(--tlumeny); }
 td button { padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; }
 
 .pod-nazvem { font-size: 13px; color: var(--tlumeny); }
+.typ-mapy { font-size: 13px; }
 .ma-mapu { display: flex; align-items: center; gap: 5px; margin-top: 2px; color: var(--cerna); }
 .ma-mapu::before { content: ""; flex: none; width: 18px; height: 16px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 16'%3E%3Cpath d='M1 3.5 6.5 1.5l5 2 5.5-2v11l-5.5 2-5-2L1 14.5z' fill='%23ffd60a' stroke='%23141414' stroke-width='1.5' stroke-linejoin='round'/%3E%3Cpath d='M6.5 1.5v11M11.5 3.5v11' stroke='%23141414' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat; }
 
