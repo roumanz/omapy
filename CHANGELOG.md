@@ -1,6 +1,8 @@
 # Změny
 
 ## 1. 1. 2027
+- Lesní hotové mapy mají srázy, skály, stromořadí, prameny, studny, věže a další drobné objekty.
+- Lesní hotové mapy hlídají nejmenší mezery mezi značkami podle ISOM 2017-2. Vrstevnice, srázy a potoky ustupují cestám.
 - Typ, měřítko a ekvidistance mapy v seznamu archivu i u map v prostoru embarga. Lesní a sprintové mapy rozliší mapový klíč, i ve filtru sportů.
 - Názvy stažených hotových map: datum, závod, klub a číslo embarga.
 - Sprint se pozná i tehdy, když jsou embarga víkendu na portálu proti ORISu prohozená.

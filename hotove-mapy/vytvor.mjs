@@ -54,7 +54,7 @@ const znacka = ted.toISOString().slice(0, 16).replace(/\D/g, '');
 
 const json = async (cesta) => JSON.parse(await readFile(cesta, 'utf8'));
 const jeSprint = (e) => e.sport === 'sprint' || /sprint/i.test(e.nazev); // stejně to poznává web/app.js
-const VERZE_LESA = 2; // zvýšit, když se změní obsah lesních map, vytvoří se pak znovu
+const VERZE_LESA = 3; // zvýšit, když se změní obsah lesních map, vytvoří se pak znovu
 const otiskEmbarga = (e) => createHash('sha256')
   .update(JSON.stringify([e.nazev, e.klub, e.do, e.obrys, e.interval, ...(e.druh === 'les' ? [e.meritko, VERZE_LESA] : [])])).digest('hex').slice(0, 12);
 // Dvoudenní závody mívají stejný prostor, mapa se pro ně počítá jen jednou.
@@ -203,7 +203,7 @@ async function dokonci(embargo, vysledek) {
   return {
     vytvoreno: dnes, obdobi, otisk: otiskEmbarga(embargo), soubory, velikosti,
     druh: embargo.druh, interval: embargo.interval, intervalZdroj: embargo.intervalZdroj, meritko: embargo.meritko,
-    dtm: datumDtm[0] || null, podilDtm: vysledek.podilKompletniDtm ?? 0, ...(embargo.druh === 'les' && { porost: vysledek.porost }),
+    dtm: datumDtm[0] || null, podilDtm: vysledek.podilKompletniDtm ?? 0, ...(embargo.druh === 'les' && { porost: vysledek.porost, verze: VERZE_LESA }),
   };
 }
 

@@ -1320,7 +1320,7 @@ async function vypisHotovouMapu(tento) {
   const vznik = prvek('div', `Vytvořeno ${datum(mapa.vytvoreno)} ${lesni ? 'z dat ČÚZK a ze Stahovače podkladů' : 'Sprintovkou'} na `, { className: 'pod-nazvem' });
   vznik.append(
     odkaz('omapa.cz', `${OMAPA}/${lesni ? 'stahovacpodkladu' : 'sprintovka'}/`),
-    lesni ? `. ${mapa.porost ? 'Paseky a zelená (porost asi do 6 m) jsou odhad podle výšky porostu z leteckých snímků, hustotu vyššího lesa ani podrost mapa neukazuje.' : 'V mapě není hustota porostu.'} Chybí srázy, skály i ploty, cesty a hranice lesa můžou být posunuté. ` : mapa.dtm
+    lesni ? `. ${mapa.porost ? 'Paseky a zelená (porost asi do 6 m) jsou odhad podle výšky porostu z leteckých snímků, hustotu vyššího lesa ani podrost mapa neukazuje.' : 'V mapě není hustota porostu.'} ${mapa.verze >= 3 ? 'Srázy a drobné objekty jsou z dat ČÚZK, skály jsou odhad podle sklonu svahu. Chybí ploty, cesty' : 'Chybí srázy, skály i ploty, cesty'} a hranice lesa můžou být posunuté. ` : mapa.dtm
       ? `. Technická mapa kraje k ${datum(mapa.dtm)} je úplná na ${podil} % území, jinde můžou chybět ploty, zdi a průchody. `
       : '. Technická mapa kraje tu není, můžou chybět ploty, zdi a průchody. ',
     zdroje,

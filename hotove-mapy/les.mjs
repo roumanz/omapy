@@ -1,6 +1,8 @@
 /**
  * Lesní mapa ISOM pro embargo. Stahovač podkladů z omapa.cz dá vyhlazené vrstevnice, cesty, vodu, porost a budovy
  * doplní ZABAGED a dostanou mapové symboly. Paseky a mladý porost určí výška porostu (porost.mjs).
+ * Srázy (srazy.mjs), skály (skaly.mjs) a drobné objekty (doplnky.mjs) ověří nebo natočí výškopis, mezery mezi značkami
+ * podle mapového klíče hlídá rozestupy.mjs.
  * Území větší než limit Stahovače se rozdělí na díly a vrstevnice se spojí.
  *
  * Moduly omapa.cz, které se tu používají přímo, se můžou změnit. Pak mapa nevznikne a na webu zůstane předchozí.
@@ -8,7 +10,12 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as pockej } from 'node:timers/promises';
+import { VRSTVY_NAVIC, doplnky, natoc, pripravNatoceni } from './doplnky.mjs';
+import { odsunSrazy, prerusVrstevnice } from './kresba.mjs';
 import { porostVLese } from './porost.mjs';
+import { nejmensi, rozestup, rozestupBodu } from './rozestupy.mjs';
+import { skalniHrany } from './skaly.mjs';
+import { jamy, upravSrazy, vyskopis } from './srazy.mjs';
 
 const MAX_DIL = 4990; // m, Stahovač dovolí 5000 i s okrajem
 const OKRAJ_STAHOVACE = 50; // m, přidá si ho sám na každou stranu
@@ -19,6 +26,8 @@ const NA_SVU = 0.02;
 const ZABAGED = 'https://ags.cuzk.cz/arcgis/rest/services/ZABAGED_POLOHOPIS/MapServer';
 const NA_DOTAZ = 1000;
 const LES = 'les'; // do mapy se nekreslí, les je bílý, jen se v něm hledají paseky a mladý porost
+
+const SRAZ = '104';
 
 /** Vrstvy ZABAGED podle názvu, čísla se můžou změnit. Symbol je kód ISOM, nebo funkce, která ho určí z atributů. */
 const VRSTVY = {
@@ -44,6 +53,7 @@ const VRSTVY = {
   Ulice: (a) => (a.typulice_k === '025' ? '505' : '503'),
   Cesta: (a) => (a.typcesty_k === '026' ? '504' : '505'),
   Pěšina: '506',
+  'Stupeň, sráz': SRAZ,
   'Lesní průsek': '508',
   'Železniční trať': '509',
   'Železniční vlečka': '509',
@@ -197,14 +207,14 @@ const dotaz = (adresa) => stahni(adresa, async (r) => {
 });
 
 /** Prvky ze ZABAGED s mapovými symboly, oříznuté na území. Vrstvy se stahují po jedné. */
-async function prvkyZabaged(o, { orizniCaru, orizniObrys }) {
+async function prvkyZabaged(o, { orizniCaru, orizniObrys }, vrstvy = VRSTVY) {
   const { layers } = await dotaz(`${ZABAGED}?f=json`);
   const cisla = new Map(layers.map((v) => [v.name, v.id]));
-  const chybi = Object.keys(VRSTVY).filter((nazev) => !cisla.has(nazev));
+  const chybi = Object.keys(vrstvy).filter((nazev) => !cisla.has(nazev));
   if (chybi.length) throw new Error(`ZABAGED nemá vrstvu ${chybi.join(', ')}.`);
 
   const prvky = [];
-  for (const [nazev, symbol] of Object.entries(VRSTVY)) {
+  for (const [nazev, symbol] of Object.entries(vrstvy)) {
     for (let od = 0; ; od += NA_DOTAZ) {
       const { features = [], exceededTransferLimit } = await dotaz(`${ZABAGED}/${cisla.get(nazev)}/query?${new URLSearchParams({
         where: '1=1', geometry: `${o.minX},${o.minY},${o.maxX},${o.maxY}`, geometryType: 'esriGeometryEnvelope',
@@ -284,25 +294,56 @@ export async function vytvorLesniMapu(zadani, { omapa, slozka, zOmapy, spust, pa
 
   const krivka = (0.15 * meritko) / 1000; // stejné vyhlazení jako ve Stahovači
   const d = DISCIPLINY.les;
-  const prvky = [
-    ...await prvkyZabaged(o, orez),
-    ...spojene.cary.map(({ vyska, body }) => {
+  const prvky = await prvkyZabaged(o, orez);
+  let navic = [];
+  try {
+    navic = await prvkyZabaged(o, orez, VRSTVY_NAVIC);
+  } catch (chyba) {
+    console.error(`::warning::${nazev}: mapa je bez skal, stromořadí a drobných objektů (${chyba.message})`);
+  }
+  let vrstevniceMapy = spojene.cary.map(({ vyska, body }) => {
       const poradi = vyska / (interval * d.zesilenaKazda);
       const zesilena = Math.abs(poradi - Math.round(poradi)) < 1e-6;
       return { typ: 'cara', kod: zesilena ? d.symbolZesilene : d.symbolVrstevnice, body, uzavrena: jeUzavrena(body), krivka };
-    }),
-  ];
+  });
 
   const les = prvky.filter((p) => p.kod === LES).map((p) => p.obrysy);
-  const doMapy = prvky.filter((p) => p.kod !== LES);
+  const mensi = nejmensi([...prvky.filter((p) => p.kod !== LES && p.kod !== SRAZ), ...vrstevniceMapy]);
+  const jeVrstevnice = (p) => p.kod === d.symbolVrstevnice || p.kod === d.symbolZesilene;
+  const cary = (...kody) => doMapy.filter((p) => p.typ === 'cara' && kody.includes(p.kod));
+  const CESTY = ['503', '504', '505', '506', '509'];
+  let doMapy = mensi.prvky.filter((p) => !jeVrstevnice(p));
+  const voda = rozestup(cary('305', '306'), cary(...CESTY), { o, max: 6, drzKonce: true });
+  doMapy = [...doMapy.filter((p) => !(p.typ === 'cara' && ['305', '306'].includes(p.kod))), ...voda.cary];
+  const stahniRastr = (adresa) => stahni(adresa, async (r) => {
+    if (!/tiff/.test(r.headers.get('content-type'))) throw new Error('služba nevrátila rastr');
+    return r.arrayBuffer();
+  });
+  let vyska = null;
+  try {
+    vyska = await vyskopis(o, { nactiTiff, stahni: stahniRastr });
+  } catch (chyba) {
+    console.error(`::warning::${nazev}: srázy nejsou ověřené podle výškopisu (${chyba.message})`);
+  }
+  const overene = upravSrazy(prvky.filter((p) => p.kod === SRAZ), vyska, meritko);
+  const rozdelene = jamy(overene.srazy);
+  const odsunute = odsunSrazy(rozdelene.srazy, cary(...CESTY, '305', '306', '513.1'));
+  const skalnata = navic.filter((p) => p.kod === 'skaly').map((p) => p.obrysy);
+  const skaly = upravSrazy(vyska ? skalniHrany(skalnata, vyska, o) : [], vyska, meritko);
+  const rozestoupene = rozestup(mensi.prvky.filter(jeVrstevnice), cary(...CESTY, '305', '306', '508', '510', '513.1'), { o, max: 6.5, vzajemne: true, skaly: skaly.srazy });
+  const hrany = [...odsunute.srazy, ...rozestoupene.skaly];
+  const prerusene = prerusVrstevnice(rozestoupene.cary, odsunute.srazy);
+  vrstevniceMapy = prerusene.vrstevnice;
+  const dalsi = doplnky(navic, { mapa: [...doMapy, ...prvky.filter((p) => p.kod === '521')], les, srazy: hrany, vyska, o });
+  const body = rozestupBodu([...doMapy, ...dalsi.prvky, ...rozdelene.jamy, ...hrany, ...vrstevniceMapy]);
+  doMapy = body.prvky;
+  console.error(`Čitelnost: nejmenší rozměry ${JSON.stringify(mensi.souhrn)}, voda ${JSON.stringify(voda.souhrn)}, vrstevnice ${JSON.stringify(rozestoupene.souhrn)}, body ${JSON.stringify(body.souhrn)}`);
+  console.error(`Srázy: ${JSON.stringify(overene.souhrn)} ${JSON.stringify(odsunute.souhrn)}, vrstevnice ${JSON.stringify(prerusene.souhrn)}, skály ${JSON.stringify(skaly.souhrn)}, jámy ${rozdelene.jamy.length}, navíc ${JSON.stringify(dalsi.souhrn)}`);
   let porost = true;
   try {
     const plochyVLese = await porostVLese(o, les, {
       nactiTiff,
-      stahni: (adresa) => stahni(adresa, async (r) => {
-        if (!/tiff/.test(r.headers.get('content-type'))) throw new Error('služba nevrátila rastr');
-        return r.arrayBuffer();
-      }),
+      stahni: stahniRastr,
     });
     doMapy.push(...plochyVLese);
     console.error(`Porost v lese: ${plochyVLese.length} ploch`);
@@ -316,10 +357,10 @@ export async function vytvorLesniMapu(zadani, { omapa, slozka, zOmapy, spust, pa
   const sadaSymbolu = await readFile(path.join(omapa, d.meritka[meritko].sadaSymbolu), 'utf8');
   const tiraz = pripravTiraz(sadaSymbolu);
   doMapy.push(...prvkyTiraze(o, georef, { nazev, meritko, interval, d }, new Set(['mapove', 'zabaged'])));
-  const omap = sestavOmap({
-    sadaSymbolu, georef, podklady: [], casti: [{ nazev: 'default layer', prvky: doMapy }],
+  const omap = natoc(sestavOmap({
+    sadaSymbolu, georef, podklady: [], casti: [{ nazev: 'default layer', prvky: pripravNatoceni(doMapy, georef) }],
     vlastniSymboly: tiraz.symboly, vlastniBarvy: tiraz.barvy,
-  }).replace('Mapoval a kreslil: [doplnit]', 'Vznikla automaticky, v terénu ji nikdo neověřil, není to mapa závodu')
+  })).replace('Mapoval a kreslil: [doplnit]', 'Vznikla automaticky, v terénu ji nikdo neověřil, není to mapa závodu')
     .replace('Stav: [doplnit]', `Vytvořeno: ${datum}`)
     .replace(/\n[^\n<]*\[doplnit\]/g, '');
 
