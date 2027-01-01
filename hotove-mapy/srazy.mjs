@@ -3,6 +3,7 @@
  * proto se čára, která podle výškopisu DMR 5G klesá doleva, otočí. Kde výškopis žádný stupeň neukazuje, sráz se vynechá.
  */
 import { delka } from './kresba.mjs';
+import { jeVyska } from './porost.mjs';
 
 const DMR = 'https://ags.cuzk.cz/arcgis2/rest/services/dmr5g/ImageServer/exportImage';
 const KROK = 2; // m
@@ -29,7 +30,7 @@ export async function vyskopis(o, { nactiTiff, stahni }) {
     if (a < 0 || b < 0 || a + 1 >= W || b + 1 >= H) return NaN;
     const [u, w, i] = [x - a, y - b, b * W + a];
     const rohy = [z[i], z[i + 1], z[i + W], z[i + W + 1]];
-    if (rohy.some((v) => !(v > -1000))) return NaN;
+    if (rohy.some((v) => !jeVyska(v))) return NaN;
     return (rohy[0] * (1 - u) + rohy[1] * u) * (1 - w) + (rohy[2] * (1 - u) + rohy[3] * u) * w;
   };
 }

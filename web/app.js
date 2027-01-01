@@ -1320,7 +1320,7 @@ async function vypisHotovouMapu(tento) {
   const vznik = prvek('div', `Vytvořeno ${datum(mapa.vytvoreno)} ${lesni ? 'z dat ČÚZK a ze Stahovače podkladů' : 'Sprintovkou'} na `, { className: 'pod-nazvem' });
   vznik.append(
     odkaz('omapa.cz', `${OMAPA}/${lesni ? 'stahovacpodkladu' : 'sprintovka'}/`),
-    lesni ? `. ${mapa.porost ? `Paseky a zelená (porost asi do ${mapa.verze >= 5 ? 10 : 6} m) jsou odhad podle výšky porostu z leteckých snímků, hustotu vyššího lesa ani podrost mapa neukazuje.` : 'V mapě není hustota porostu.'} ${mapa.verze >= 3 ? `Srázy a drobné objekty jsou z dat ČÚZK, skály jsou odhad podle sklonu svahu. ${mapa.verze >= 4 ? 'Černá hranice zakázaných ploch je okraj pozemku, ne zaměřený plot. ' : ''}Chybí ploty, cesty` : 'Chybí srázy, skály i ploty, cesty'} a hranice lesa můžou být posunuté. ` : mapa.dtm
+    lesni ? `. ${mapa.porost ? `Paseky a zelená (porost asi do ${mapa.verze >= 5 ? 10 : 6} m${mapa.verze >= 6 ? ', nedávno vyrostlý les do 18 m' : ''}) jsou odhad podle výšky porostu z leteckých snímků, hustotu vyššího lesa ani podrost mapa neukazuje.` : 'V mapě není hustota porostu.'} ${mapa.verze >= 3 ? `Srázy a drobné objekty jsou z dat ČÚZK, skály jsou odhad podle sklonu svahu. ${mapa.verze >= 4 ? 'Černá hranice zakázaných ploch je okraj pozemku, ne zaměřený plot. ' : ''}Chybí ploty, cesty` : 'Chybí srázy, skály i ploty, cesty'} a hranice lesa můžou být posunuté. ` : mapa.dtm
       ? `. Technická mapa kraje k ${datum(mapa.dtm)} je úplná na ${podil} % území, jinde můžou chybět ploty, zdi a průchody. `
       : '. Technická mapa kraje tu není, můžou chybět ploty, zdi a průchody. ',
     zdroje,

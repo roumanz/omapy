@@ -6,6 +6,7 @@
 - Lesní hotové mapy mají zřetelné kupky, prohlubně a rýhy z výškopisu a spádovky v prohlubních. Vedení těsně podél cest, krátké osamocené pěšiny a vrstevnice v rybnících se nekreslí.
 - Zakázané plochy v lesních mapách mají černou hranici (okraj pozemku, ne zaměřený plot) a cesty přes ně bílý okraj. Tečky pole končí kousek před cestou.
 - Zelená v lesních mapách sahá do výšky porostu 10 m a má dva stupně. Ploché kupky se kreslí pomocnou vrstevnicí, chatové kolonie a zahrádkářské osady jako zakázané plochy.
+- Zelený je v lesních mapách i vyšší les do 18 m, který podle staršího laserového měření vyrostl teprve nedávno. Chybné výšky za státní hranicí už nemůžou vytvořit falešné paseky.
 - Typ, měřítko a ekvidistance mapy v seznamu archivu i u map v prostoru embarga. Lesní a sprintové mapy rozliší mapový klíč, i ve filtru sportů.
 - Názvy stažených hotových map: datum, závod, klub a číslo embarga.
 - Sprint se pozná i tehdy, když jsou embarga víkendu na portálu proti ORISu prohozená.

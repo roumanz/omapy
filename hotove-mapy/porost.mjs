@@ -2,7 +2,8 @@
  * Paseky a mladý porost v lese podle výšky porostu: povrch (DMP z leteckých snímků) minus terén (DMR 5G), obojí ČÚZK.
  * Ze snímků je vidět jen vršek stromů. Vyšší les proto zůstává bílý, i když v něm může být hustý podrost.
  * Hranice zelené jsou změřené na terénních mapách: les do 10 m s rovným vrškem je v nich zelený asi z 80 %,
- * vyšší nebo rozvolněný už často ne.
+ * vyšší nebo rozvolněný už často ne. Výjimkou je les, který podle laserového DMP 1G (2009 až 2013) nedávno vyrostl,
+ * ten bývá hustý i nad 10 m.
  */
 const SLUZBA = 'https://ags.cuzk.cz/arcgis2/rest/services';
 const KROK = 2; // m
@@ -13,6 +14,7 @@ const DO_MLAZI = 8; // m, hustý mladý porost
 const DO_TYCKOVINY = 10; // m, vyšší souvislý porost už bývá průběžný
 const KOLISANI = 3; // m, směrodatná odchylka výšky v okně 14 m; víc mají rozvolněné porosty a okraje vysokého lesa
 const OKNO_KOLISANI = 3; // bodů
+const MLADY_LES = { od: 9, do: 18, driv: 4, kolisani: 4 }; // m, dnešní výška, největší výška v DMP 1G (bory na písku, které tehdy měly víc, jsou dnes průběžné) a kolísání
 const OKNO_DRUHU = 8; // bodů, mlází od tyčkoviny odliší výška v širším okolí, ať se plochy nedrobí
 const ZAPLNENI = 0.95; // zelená smí mít v čtverci 18 × 18 m pár bodů mimo rozmezí
 const PREDEL = 3.75; // m, okraj mezi pasekou a mlázím
@@ -21,6 +23,9 @@ const DORUST = 3; // bodů, o kolik se plochy vrátí do odstraněných okrajů
 const MIN_PLOCHA = 600; // m²
 const MIN_DIRA = 400; // m²
 const TOLERANCE = 0.8; // m, zjednodušení obrysu
+
+/** Za státní hranicí vrací služba místo prázdna i nesmyslná čísla přes milion, ta by rozbila všechny součty v okně. */
+export const jeVyska = (v) => v > 0 && v < 2000;
 
 const PASEKA = 1;
 const MLAZI = 2;
@@ -40,7 +45,7 @@ async function stahniVysky(sluzba, m, stahni, nactiTiff) {
     })}`));
     if (tiff.sirka !== m.sirka || tiff.vyska !== h) throw new Error(`${sluzba}: nečekaná velikost rastru`);
     for (let i = 0; i < tiff.hodnoty.length; i++) {
-      vysky[radek * m.sirka + i] = tiff.hodnoty[i] < -1000 ? NaN : tiff.hodnoty[i];
+      vysky[radek * m.sirka + i] = jeVyska(tiff.hodnoty[i]) ? tiff.hodnoty[i] : NaN;
     }
   }
   return vysky;
@@ -93,6 +98,21 @@ export function maskaPloch(plochy, m) {
     }
   }
   return maska;
+}
+
+/** Výška porostu, ve které má nedávno vyrostlý les výšku tyčkoviny, aby ho rozdelPorost nakreslil zeleně. */
+export function snizMladyLes(vyskaPorostu, driv, m) {
+  const prumerVOkne = (vysky, r, mocnina = 1) => {
+    const soucet = soucetOkna((i) => Math.max(0, vysky[i] || 0) ** mocnina, m, r);
+    const platnych = soucetOkna((i) => (Number.isNaN(vysky[i]) ? 0 : 1), m, r);
+    return (i) => soucet(i) / platnych(i); // bez dat NaN
+  };
+  const dnes = prumerVOkne(vyskaPorostu, OKNO);
+  const tehdy = prumerVOkne(driv, OKNO);
+  const stred = prumerVOkne(vyskaPorostu, OKNO_KOLISANI);
+  const ctverce = prumerVOkne(vyskaPorostu, OKNO_KOLISANI, 2);
+  return vyskaPorostu.map((h, i) => (dnes(i) >= MLADY_LES.od && dnes(i) < MLADY_LES.do && tehdy(i) < MLADY_LES.driv
+    && ctverce(i) - stred(i) ** 2 < MLADY_LES.kolisani ** 2 ? MLADY_LES.od : h));
 }
 
 /** Třída každého bodu: 0 nic, 1 paseka, 2 mlází, 3 tyčkovina. Úzké pruhy a okraje jsou pryč. */
@@ -164,6 +184,7 @@ function rozlisZelenou(tridy, prumer, m) {
   }
   return vysledek;
 }
+
 export const obsah = (b) => {
   let s = 0;
   for (let i = 0; i < b.length; i += 2) {
@@ -304,5 +325,12 @@ export async function porostVLese(o, les, mimo, { stahni, nactiTiff }) {
   const vyskaPorostu = povrch.map((h, i) => h - teren[i]);
   const bezDat = vyskaPorostu.reduce((s, h, i) => s + (maska[i] && Number.isNaN(h) ? 1 : 0), 0);
   if (bezDat > 0.05 * maska.reduce((s, h) => s + h, 0)) throw new Error('výška porostu nepokrývá celý les');
-  return plochyPorostu(rozdelPorost(vyskaPorostu, maska, m), m);
+  let vysky = vyskaPorostu;
+  try {
+    const drivejsi = await stahniVysky('dmp1g', m, stahni, nactiTiff);
+    vysky = snizMladyLes(vyskaPorostu, drivejsi.map((h, i) => h - teren[i]), m);
+  } catch (chyba) {
+    console.error(`::warning::Zelená je bez nedávno vyrostlého lesa (${chyba.message})`);
+  }
+  return plochyPorostu(rozdelPorost(vysky, maska, m), m);
 }
