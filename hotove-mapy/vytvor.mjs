@@ -153,8 +153,9 @@ async function nahled(obrazek, obrys) {
 }
 
 const datumCesky = (d) => d.split('-').reverse().map(Number).join('. ');
-const jmenoMapy = (nazev) => ['mapa', ...nazev.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean), 'embargo']
-  .join('-').slice(0, 80);
+const slova = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+/** Jméno mapy v ZIPu, stejně se jmenují i soubory stažené z webu (web/app.js). */
+const jmenoMapy = (e) => [e.do, slova(e.nazev).join('-').slice(0, 60).replace(/-$/, ''), ...slova(e.klub || ''), e.id].filter(Boolean).join('-');
 
 /** Stáhne podklady, přidá k mapě ZIP a vrstevnicím v samostatném .ocd doplní výšku. Vrátí null, nebo důvod nezdaru a jestli má smysl to zkusit znovu. */
 async function pridejBalicek(embargo, zaznam, pokus) {
@@ -167,7 +168,7 @@ async function pridejBalicek(embargo, zaznam, pokus) {
     const ocd = await readFile(souborOcd);
     const zip = await sestavBalicek({
       omap: await readFile(path.join(slozka.vystup, 'soubory', zaznam.soubory.omap), 'utf8'),
-      slozka: vysledek.soubory[0], nazev: embargo.nazev, jmeno: jmenoMapy(embargo.nazev), datum: datumCesky(dnes),
+      slozka: vysledek.soubory[0], nazev: embargo.nazev, jmeno: jmenoMapy(embargo), datum: datumCesky(dnes),
       interval: embargo.interval, ocd,
       zdrojeDtm: (vysledek.zdrojeDtm || []).map((z) => ({ nazev: z.nazev, datum: datumCesky(z.datum) })),
       omapNaOcd, JSZip, varovani: (v) => console.error(`${embargo.id}: ${v}`),

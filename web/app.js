@@ -1274,6 +1274,9 @@ const ZDROJ_INTERVALU = {
   vychozi: ', pořadatel interval zatím neuvedl',
 };
 
+/** Jméno staženého souboru: datum, název, klub a číslo embarga. Číslo odliší embarga se stejným datem i názvem. Stejné jméno má mapa v ZIPu (vytvor.mjs). */
+const jmenoMapy = (e) => [e.do, slova(e.nazev).join('-').slice(0, 60).replace(/-$/, ''), ...slova(e.klub || ''), e.id].filter(Boolean).join('-');
+
 async function vypisHotovouMapu(tento) {
   const obal = $('d-hotova');
   obal.replaceChildren();
@@ -1294,7 +1297,7 @@ async function vypisHotovouMapu(tento) {
     );
     return;
   }
-  const jmeno = ['mapa', ...slova(embargo.nazev), 'embargo'].join('-');
+  const jmeno = jmenoMapy(embargo);
   const stahnout = (popis, pripona) => {
     const a = odkaz(`${popis} (${(mapa.velikosti[pripona] / 1e6).toLocaleString('cs-CZ', { maximumFractionDigits: 1 })} MB)`, `mapy/${mapa.soubory[pripona]}`);
     a.download = `${jmeno}.${pripona}`;
