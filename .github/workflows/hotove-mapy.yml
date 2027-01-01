@@ -1,10 +1,11 @@
 name: Hotové mapy
 
 # Denně zkontroluje platná embarga a vytvoří jen mapy, které chybí nebo jsou z minulého měsíce.
+# GitHub plánovaný běh občas vynechá, proto má víc časů. Jakmile se ten den mapy vytvořily, další časy už nic nedělají.
 # Ručně tlačítkem Run workflow, s číslem embarga vytvoří znovu právě tu jednu mapu.
 on:
   schedule:
-    - cron: '17 2 * * *'
+    - cron: '37 1,4,7,13 * * *'
   workflow_dispatch:
     inputs:
       jen:
@@ -21,6 +22,8 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      preskocit: ${{ steps.dnes.outputs.preskocit }}
     steps:
       - name: Stažení embarg a přehledu map z hostingu
         env:
@@ -45,6 +48,14 @@ jobs:
           elif [[ $kod != 0 ]]; then
             exit "$kod"
           fi
+      - name: Kontrola, jestli už dnešní běh proběhl
+        id: dnes
+        if: github.event_name == 'schedule'
+        run: |
+          if grep -qs "\"aktualizovano\":\"$(date -u +%F)T" vstup/prehled.json; then
+            echo "Dnešní mapy už vznikly, tenhle čas se přeskakuje."
+            echo "preskocit=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: vstup
@@ -54,6 +65,7 @@ jobs:
   # Tady běží cizí kód z omapa.cz, proto tenhle krok nemá přístup k heslům k hostingu.
   vytvoreni:
     needs: podklady
+    if: needs.podklady.outputs.preskocit != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 350
     outputs:

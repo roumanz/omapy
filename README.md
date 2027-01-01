@@ -60,7 +60,7 @@ Workflow `.github/workflows/nasazeni.yml` po každé změně složky `web` ve v�
 
 ### Hotové mapy (nepovinné)
 
-Workflow `.github/workflows/hotove-mapy.yml` jednou denně zkontroluje platná embarga a pomocí [příkazu omapa](https://omapa.cz/prikaz/NAVOD.md) vytvoří mapy, které chybí, jsou z minulého měsíce nebo se jim změnilo embargo. Do mapy zakreslí obrys embarga a na hosting do složky `mapy` nahraje `.omap`, `.ocd`, náhled a přehled `prehled.json`. Používá stejné FTP secrets jako nasazení.
+Workflow `.github/workflows/hotove-mapy.yml` jednou denně zkontroluje platná embarga a pomocí [příkazu omapa](https://omapa.cz/prikaz/NAVOD.md) vytvoří mapy, které chybí, jsou z minulého měsíce nebo se jim změnilo embargo. Do mapy zakreslí obrys embarga a na hosting do složky `mapy` nahraje `.omap`, `.ocd`, náhled a přehled `prehled.json`. Používá stejné FTP secrets jako nasazení. GitHub plánované běhy občas vynechá, proto má workflow čtyři časy denně a po prvním úspěšném už ten den nic nedělá.
 
 - Sprintové mapy dělá Sprintovka. Lesní mapy skládá `hotove-mapy/les.mjs`: vrstevnice bere ze Stahovače podkladů, cesty, vodu, porost a budovy ze ZABAGED a převádí je na symboly ISOM. Srázy, skály ani ploty neobsahují.
 - Porost v lese určuje `hotove-mapy/porost.mjs` podle výšky: povrch (DMP) minus terén (DMR 5G). Do 1,5 m je paseka (403), do 6 m mladý porost (408), vyšší les zůstává bílý, protože podrost ze snímků vidět není. Plochy pod 600 m² a pruhy užší než 18 m se vynechávají. Když služba ČÚZK neodpoví, mapa vznikne bez porostu.
