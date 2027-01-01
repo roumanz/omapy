@@ -73,7 +73,7 @@ export class Sit {
 }
 
 /** Rozdělí čáru na souvislé kusy bodů, pro které platí podmínka. */
-function kusy(b, plati, uzavrena = false) {
+export function kusy(b, plati, uzavrena = false) {
   const n = b.length / 2;
   const ok = Array.from({ length: n }, (_, i) => plati(b[2 * i], b[2 * i + 1]));
   if (ok.every(Boolean)) return [{ body: b, cela: true }];
@@ -93,7 +93,8 @@ function kusy(b, plati, uzavrena = false) {
 }
 
 const BEZ_ZOUBKU = '104.2';
-const zoubky = (kod) => (kod === BEZ_ZOUBKU ? CARA : ZOUBKY);
+const RYHA = '107';
+const zoubky = (kod) => (kod === BEZ_ZOUBKU || kod === RYHA ? CARA : ZOUBKY);
 /** Kam od osy pevné čáry nebo jiného srázu sahá značka na straně bodu q. */
 const dosah = (q) => (POLOVINA[q.u.c.kod] ?? (q.strana > 0 ? zoubky(q.u.c.kod) : CARA));
 
@@ -154,7 +155,7 @@ export function odsunSrazy(srazy, cesty) {
   }
   return { srazy: vysledek, souhrn };
 }
-/** Přeruší vrstevnice v místě srázů (i pod zoubky) a zahodí krátké zbytky mezi přerušeními. */
+/** Přeruší vrstevnice v místě srázů (i pod zoubky) a rýh a zahodí krátké zbytky mezi přerušeními. */
 export function prerusVrstevnice(vrstevnice, srazy) {
   const sit = new Sit(srazy);
   const volno = (x, y) => {

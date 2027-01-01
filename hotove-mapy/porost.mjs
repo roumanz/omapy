@@ -39,7 +39,7 @@ async function stahniVysky(sluzba, m, stahni, nactiTiff) {
 }
 
 /** Součty v čtvercovém okně, za okrajem mřížky nic není. */
-function soucetOkna(hodnota, { sirka, vyska }, r) {
+export function soucetOkna(hodnota, { sirka, vyska }, r) {
   const w = sirka + 1;
   const s = new Float64Array(w * (vyska + 1));
   for (let y = 0; y < vyska; y++) {
@@ -119,7 +119,7 @@ export function rozdelPorost(vyskaPorostu, les, m) {
   return tridy;
 }
 
-const obsah = (b) => {
+export const obsah = (b) => {
   let s = 0;
   for (let i = 0; i < b.length; i += 2) {
     const j = (i + 2) % b.length;
@@ -129,7 +129,7 @@ const obsah = (b) => {
 };
 
 /** Obrysy souvislých ploch jedné třídy v bodech mřížky: [{ obrysy: [vnější, …díry] }]. */
-function obtahni(tridy, trida, { sirka, vyska }) {
+export function obtahni(tridy, trida, { sirka, vyska }) {
   const je = (x, y) => x >= 0 && y >= 0 && x < sirka && y < vyska && tridy[y * sirka + x] === trida;
   const skupina = new Int32Array(sirka * vyska);
   const plochy = [];
@@ -186,7 +186,7 @@ function obtahni(tridy, trida, { sirka, vyska }) {
 }
 
 /** Zaoblí schody mřížky klouzavým průměrem po obvodu. */
-function vyhlad(b) {
+export function vyhlad(b) {
   let body = b;
   for (let kolo = 0; kolo < 2; kolo++) {
     const n = body.length / 2;
@@ -200,7 +200,7 @@ function vyhlad(b) {
 }
 
 /** Douglas–Peucker pro uzavřený obrys, rozdělený v bodě nejdál od začátku. */
-function zjednodus(b, tolerance) {
+export function zjednodus(b, tolerance) {
   const n = b.length / 2;
   const bod = (i) => [b[2 * (i % n)], b[2 * (i % n) + 1]];
   const ponechat = new Set([0]);

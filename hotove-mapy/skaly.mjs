@@ -14,7 +14,7 @@ const MIN_DELKA = 9.75; // m, 0,65 mm na mapě
 export const SKALA = '202'; // bez zoubků, vrstevnice pod ní vedou dál
 
 /** Úsečky izočáry v jednom čtverci bodů (vlevo nahoře, vpravo nahoře, vpravo dole, vlevo dole), klíč = hrana mřížky. */
-function usecky(x, y, h, hladina) {
+export function usecky(x, y, h, hladina) {
   const hrany = [[0, 1, `v${x},${y}`], [1, 2, `s${x + 1},${y}`], [3, 2, `v${x},${y + 1}`], [0, 3, `s${x},${y}`]];
   const pos = [[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]];
   const p = [];
@@ -27,7 +27,7 @@ function usecky(x, y, h, hladina) {
 }
 
 /** Spojí úsečky do čar. */
-function retez(seznam) {
+export function retez(seznam) {
   const u = new Map();
   for (const [a, b] of seznam) for (const [p, q] of [[a, b], [b, a]]) { if (!u.has(p.klic)) u.set(p.klic, { p, s: [] }); u.get(p.klic).s.push(q.klic); }
   const hotove = new Set();

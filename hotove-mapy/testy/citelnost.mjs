@@ -4,9 +4,9 @@ import { Sit, delka } from '../kresba.mjs';
 
 const MM = 15; // m na mm značky
 const MEZERA = 0.15 * MM;
-const POL = { 101: 0.07, 102: 0.125, 104: 0.125, '104.2': 0.125, 202: 0.125, 305: 0.09, 306: 0.09, 503: 0.175, 504: 0.175, 505: 0.125, 506: 0.09, 508: 0.07, 509: 0.225, 510: 0.07, '513.1': 0.07 };
-const BOD = { 204: 0.2, 207: 0.45, 417: 0.55, 418: 0.3, 311: 0.4, 312: 0.45, 524: 0.7, 526: 0.4, 112: 0.4, '521.1': 0.25, '523.1': 0.4, '203.1': 0.4 };
-const DRUH = (k) => ({ 101: 'vrstevnice', 102: 'vrstevnice', 104: 'sraz', '104.2': 'sraz', 202: 'skala', 305: 'voda', 306: 'voda', 510: 'vedeni', 508: 'prusek', '513.1': 'zed' })[k] || 'cesta';
+const POL = { 101: 0.07, 102: 0.125, 103: 0.05, 107: 0.125, 104: 0.125, '104.2': 0.125, 202: 0.125, 305: 0.09, 306: 0.09, 503: 0.175, 504: 0.175, 505: 0.125, 506: 0.09, 508: 0.07, 509: 0.225, 510: 0.07, '513.1': 0.07 };
+const BOD = { 109: 0.25, 110: 0.4, 111: 0.4, 204: 0.2, 207: 0.45, 417: 0.55, 418: 0.3, 311: 0.4, 312: 0.45, 524: 0.7, 526: 0.4, 112: 0.4, '521.1': 0.25, '523.1': 0.4, '203.1': 0.4 };
+const DRUH = (k) => ({ 101: 'vrstevnice', 102: 'vrstevnice', 103: 'vrstevnice', 107: 'ryha', 104: 'sraz', '104.2': 'sraz', 202: 'skala', 305: 'voda', 306: 'voda', 510: 'vedeni', 508: 'prusek', '513.1': 'zed' })[k] || 'cesta';
 
 export function nacti(soubor) {
   const t = readFileSync(soubor, 'utf8');
@@ -83,7 +83,7 @@ export function zmer({ cary, body }) {
   for (const [i, p] of body.entries()) {
     for (const q of sit.okoli(p.x, p.y, 20)) {
       const k = q.u.c.kod;
-      if (DRUH(k) === 'vrstevnice' && p.kod !== '112') continue; // výjimka pro jiné barvy
+      if (DRUH(k) === 'vrstevnice' && !['109', '110', '111', '112'].includes(p.kod)) continue; // výjimka pro jiné barvy
       if (DRUH(k) === 'voda' && p.kod === '312') continue;
       if (q.d < (BOD[p.kod] + 0.15) * MM + okraj(q.u.c, q.strana > 0 && !q.zaKoncem) - 0.4) { pridej(`bod ${p.kod}–${DRUH(k)}`, p.x, p.y, 1); break; }
     }

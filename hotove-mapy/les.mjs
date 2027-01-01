@@ -2,7 +2,7 @@
  * Lesní mapa ISOM pro embargo. Stahovač podkladů z omapa.cz dá vyhlazené vrstevnice, cesty, vodu, porost a budovy
  * doplní ZABAGED a dostanou mapové symboly. Paseky a mladý porost určí výška porostu (porost.mjs).
  * Srázy (srazy.mjs), skály (skaly.mjs) a drobné objekty (doplnky.mjs) ověří nebo natočí výškopis, mezery mezi značkami
- * podle mapového klíče hlídá rozestupy.mjs.
+ * podle mapového klíče hlídá rozestupy.mjs, další pravidla klíče klic.mjs a plochy.mjs, kupky a rýhy hledá tvary.mjs.
  * Území větší než limit Stahovače se rozdělí na díly a vrstevnice se spojí.
  *
  * Moduly omapa.cz, které se tu používají přímo, se můžou změnit. Pak mapa nevznikne a na webu zůstane předchozí.
@@ -12,10 +12,13 @@ import path from 'node:path';
 import { setTimeout as pockej } from 'node:timers/promises';
 import { VRSTVY_NAVIC, doplnky, natoc, pripravNatoceni } from './doplnky.mjs';
 import { odsunSrazy, prerusVrstevnice } from './kresba.mjs';
+import { hranicePrivatu, pasyVPrivatu, poleUCest, sirokyPas } from './plochy.mjs';
 import { porostVLese } from './porost.mjs';
-import { nejmensi, rozestup, rozestupBodu } from './rozestupy.mjs';
+import { bezKratkychCest, bezSoubehuVedeni, bezVrstevnicVeVode, pruchody, spadovky } from './klic.mjs';
+import { nejmensi, rozestup, rozestupBodu, uvolniHnedeBody } from './rozestupy.mjs';
 import { skalniHrany } from './skaly.mjs';
 import { jamy, upravSrazy, vyskopis } from './srazy.mjs';
+import { maleTvary } from './tvary.mjs';
 
 const MAX_DIL = 4990; // m, Stahovač dovolí 5000 i s okrajem
 const OKRAJ_STAHOVACE = 50; // m, přidá si ho sám na každou stranu
@@ -308,11 +311,14 @@ export async function vytvorLesniMapu(zadani, { omapa, slozka, zOmapy, spust, pa
   });
 
   const les = prvky.filter((p) => p.kod === LES).map((p) => p.obrysy);
-  const mensi = nejmensi([...prvky.filter((p) => p.kod !== LES && p.kod !== SRAZ), ...vrstevniceMapy]);
+  const mensi = nejmensi([...prvky.filter((p) => p.kod !== LES && p.kod !== SRAZ), ...bezVrstevnicVeVode(vrstevniceMapy, prvky, o)]);
   const jeVrstevnice = (p) => p.kod === d.symbolVrstevnice || p.kod === d.symbolZesilene;
   const cary = (...kody) => doMapy.filter((p) => p.typ === 'cara' && kody.includes(p.kod));
   const CESTY = ['503', '504', '505', '506', '509'];
-  let doMapy = mensi.prvky.filter((p) => !jeVrstevnice(p));
+  const sitCest = bezKratkychCest(mensi.prvky.filter((p) => !jeVrstevnice(p)), o);
+  const vedeni = bezSoubehuVedeni(sitCest.prvky);
+  const budovy = pruchody(vedeni.prvky, o);
+  let doMapy = budovy.prvky;
   const voda = rozestup(cary('305', '306'), cary(...CESTY), { o, max: 6, drzKonce: true });
   doMapy = [...doMapy.filter((p) => !(p.typ === 'cara' && ['305', '306'].includes(p.kod))), ...voda.cary];
   const stahniRastr = (adresa) => stahni(adresa, async (r) => {
@@ -330,13 +336,24 @@ export async function vytvorLesniMapu(zadani, { omapa, slozka, zOmapy, spust, pa
   const odsunute = odsunSrazy(rozdelene.srazy, cary(...CESTY, '305', '306', '513.1'));
   const skalnata = navic.filter((p) => p.kod === 'skaly').map((p) => p.obrysy);
   const skaly = upravSrazy(vyska ? skalniHrany(skalnata, vyska, o) : [], vyska, meritko);
-  const rozestoupene = rozestup(mensi.prvky.filter(jeVrstevnice), cary(...CESTY, '305', '306', '508', '510', '513.1'), { o, max: 6.5, vzajemne: true, skaly: skaly.srazy });
-  const hrany = [...odsunute.srazy, ...rozestoupene.skaly];
-  const prerusene = prerusVrstevnice(rozestoupene.cary, odsunute.srazy);
+  const tvary = maleTvary({
+    mapa: [...doMapy, ...prvky.filter((p) => p.kod === '521')], srazy: [...odsunute.srazy, ...skaly.srazy],
+    vrstevnice: mensi.prvky.filter(jeVrstevnice), jamy: rozdelene.jamy, vyhnout: navic.filter((p) => p.kod === 'zricenina' && p.obrysy), vyska, o,
+  });
+  const rozestoupene = rozestup([...mensi.prvky.filter(jeVrstevnice), ...tvary.krouzky.map((k) => ({ ...k, krivka }))], [...tvary.ryhy, ...cary(...CESTY, '305', '306', '508', '510', '513.1')], { o, max: 6.5, vzajemne: true, skaly: skaly.srazy });
+  const hrany = [...odsunute.srazy, ...rozestoupene.skaly, ...tvary.ryhy];
+  const prerusene = prerusVrstevnice(rozestoupene.cary, [...odsunute.srazy, ...tvary.ryhy]);
   vrstevniceMapy = prerusene.vrstevnice;
+  const hranice = hranicePrivatu(doMapy, o);
   const dalsi = doplnky(navic, { mapa: [...doMapy, ...prvky.filter((p) => p.kod === '521')], les, srazy: hrany, vyska, o });
-  const body = rozestupBodu([...doMapy, ...dalsi.prvky, ...rozdelene.jamy, ...hrany, ...vrstevniceMapy]);
-  doMapy = body.prvky;
+  const body = rozestupBodu([...doMapy, ...hranice.cary, ...dalsi.prvky, ...rozdelene.jamy, ...tvary.body, ...hrany, ...vrstevniceMapy]);
+  const volne = uvolniHnedeBody(body.prvky);
+  const spady = spadovky(vrstevniceMapy, vyska);
+  const pasy = pasyVPrivatu(volne.prvky, o);
+  const pole = poleUCest(volne.prvky, o);
+  doMapy = [...pole.prvky, ...pasy.pasy, ...spady];
+  console.error(`Plochy u cest: bílých pásů ${pasy.pasy.length} (${pasy.metru} m), hranic privátů ${hranice.cary.length} (${hranice.metru} m), pole ${JSON.stringify(pole.souhrn)}`);
+  console.error(`Malé tvary: ${JSON.stringify(tvary.souhrn)}, vrstevnic přerušeno u značek ${volne.preruseno}, spádovek ${spady.length}; krátkých cest ${sitCest.vynechano}, souběh vedení ${JSON.stringify(vedeni.souhrn)}, budovy ${JSON.stringify(budovy.souhrn)}`);
   console.error(`Čitelnost: nejmenší rozměry ${JSON.stringify(mensi.souhrn)}, voda ${JSON.stringify(voda.souhrn)}, vrstevnice ${JSON.stringify(rozestoupene.souhrn)}, body ${JSON.stringify(body.souhrn)}`);
   console.error(`Srázy: ${JSON.stringify(overene.souhrn)} ${JSON.stringify(odsunute.souhrn)}, vrstevnice ${JSON.stringify(prerusene.souhrn)}, skály ${JSON.stringify(skaly.souhrn)}, jámy ${rozdelene.jamy.length}, navíc ${JSON.stringify(dalsi.souhrn)}`);
   let porost = true;
@@ -359,7 +376,7 @@ export async function vytvorLesniMapu(zadani, { omapa, slozka, zOmapy, spust, pa
   doMapy.push(...prvkyTiraze(o, georef, { nazev, meritko, interval, d }, new Set(['mapove', 'zabaged'])));
   const omap = natoc(sestavOmap({
     sadaSymbolu, georef, podklady: [], casti: [{ nazev: 'default layer', prvky: pripravNatoceni(doMapy, georef) }],
-    vlastniSymboly: tiraz.symboly, vlastniBarvy: tiraz.barvy,
+    vlastniSymboly: [...tiraz.symboly, sirokyPas(sadaSymbolu)], vlastniBarvy: tiraz.barvy,
   })).replace('Mapoval a kreslil: [doplnit]', 'Vznikla automaticky, v terénu ji nikdo neověřil, není to mapa závodu')
     .replace('Stav: [doplnit]', `Vytvořeno: ${datum}`)
     .replace(/\n[^\n<]*\[doplnit\]/g, '');

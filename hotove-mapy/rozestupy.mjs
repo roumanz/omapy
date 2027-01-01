@@ -2,18 +2,18 @@
  * Čitelnost podle ISOM 2017-2 (2.11.3): mezi značkami má být aspoň 0,15 mm, skála se má s vrstevnicí překrývat.
  * Cesty zůstávají na místě, ostatní čáry se od souběžných sousedů odsunou. Čáry jsou [x1, y1, …] v S-JTSK.
  */
-import { Sit, zahusti } from './kresba.mjs';
+import { Sit, delka, kusy, zahusti } from './kresba.mjs';
 
 const MM = 15; // m v terénu na 1 mm značky
 export const MEZERA = 0.15 * MM;
 /** Polovina šířky čar v metrech. */
 export const POLOVINA = Object.fromEntries(Object.entries({
-  101: 0.07, 102: 0.125, 104: 0.125, 202: 0.125, 305: 0.09, 306: 0.09, 503: 0.175, 504: 0.175, 505: 0.125, 506: 0.09,
-  508: 0.07, 509: 0.225, 510: 0.07, '104.2': 0.125, '513.1': 0.07,
+  101: 0.07, 102: 0.125, 103: 0.05, 104: 0.125, 107: 0.125, 202: 0.125, 305: 0.09, 306: 0.09, 503: 0.175, 504: 0.175, 505: 0.125, 506: 0.09,
+  508: 0.07, 509: 0.225, 510: 0.07, '104.2': 0.125, '513.1': 0.07, '520.1': 0.09,
 }).map(([k, v]) => [k, v * MM]));
 /** Poloměr bodových značek v metrech. */
 const POLOMER = Object.fromEntries(Object.entries({
-  112: 0.4, 204: 0.2, 207: 0.45, 311: 0.4, 417: 0.55, 418: 0.3, 524: 0.7, 526: 0.4, '203.1': 0.4, '521.1': 0.25, '523.1': 0.4,
+  109: 0.25, 110: 0.4, 111: 0.4, 112: 0.4, 204: 0.2, 207: 0.45, 311: 0.4, 417: 0.55, 418: 0.3, 524: 0.7, 526: 0.4, '203.1': 0.4, '521.1': 0.25, '523.1': 0.4,
 }).map(([k, v]) => [k, v * MM]));
 
 const KROK = 3; // m mezi body
@@ -255,9 +255,31 @@ function krizi(ax, ay, bx, by, cx, cy, ex, ey) {
   return s(ax, ay, bx, by, cx, cy) * s(ax, ay, bx, by, ex, ey) < 0 && s(cx, cy, ex, ey, ax, ay) * s(cx, cy, ex, ey, bx, by) < 0;
 }
 
+const VRSTEVNICE = ['101', '102', '103'];
+const HNEDE = ['109', '110', '111', '112'];
+
+/** Kupky a prohlubně se vrstevnice nesmí dotknout. Kde pro značku není místo, vrstevnice se kolem ní přeruší. */
+export function uvolniHnedeBody(prvky) {
+  const mrize = new Map();
+  for (const p of prvky) if (p.typ === 'bod' && HNEDE.includes(p.kod)) { const k = `${Math.floor(p.x / 20)},${Math.floor(p.y / 20)}`; if (!mrize.has(k)) mrize.set(k, []); mrize.get(k).push(p); }
+  let preruseno = 0;
+  const nove = prvky.flatMap((p) => {
+    if (p.typ !== 'cara' || !VRSTEVNICE.includes(p.kod)) return p;
+    const volno = (x, y) => {
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const q of mrize.get(`${Math.floor(x / 20) + a},${Math.floor(y / 20) + b}`) || []) if (Math.hypot(q.x - x, q.y - y) < POLOMER[q.kod] + POLOVINA[p.kod] + MEZERA - 0.2) return false;
+      return true;
+    };
+    const casti = kusy(zahusti(p.body, 1), volno, p.uzavrena);
+    if (casti.length === 1 && casti[0].cela) return p;
+    preruseno++;
+    return casti.filter((k) => delka(k.body) > 9).map((k) => ({ ...p, body: k.body, uzavrena: false }));
+  });
+  return { prvky: nove, preruseno };
+}
+
 /** Posune bodové značky (nejvýš 0,5 mm) na nejbližší volné místo. Strom, pro který místo není, se vynechá. */
 export function rozestupBodu(prvky) {
-  const cary = prvky.filter((p) => p.typ === 'cara' && POLOVINA[p.kod] && !['101', '102'].includes(p.kod));
+  const cary = prvky.filter((p) => p.typ === 'cara' && POLOVINA[p.kod]);
   const budovy = prvky.filter((p) => p.typ === 'plocha' && ['521', '522'].includes(p.kod)).flatMap((p) => p.obrysy.map((body) => ({ kod: 'budova', body })));
   const sit = new Sit([...cary, ...budovy]);
   const hotove = new Map();
@@ -266,6 +288,8 @@ export function rozestupBodu(prvky) {
     const r = POLOMER[p.kod] + MEZERA;
     for (const q of sit.okoli(x, y, 20)) {
       const { kod } = q.u.c;
+      if (VRSTEVNICE.includes(kod) && !HNEDE.includes(p.kod)) continue; // s jinou barvou se vrstevnice překrývat smí
+      if (kod === '520.1' && p.kod === '521.1') continue; // domek smí stát na hranici pozemku
       const sirka = kod === '104' && q.strana > 0 && !q.zaKoncem ? 0.525 * MM : POLOVINA[kod] || 0;
       if (q.d < r + sirka - 0.1) return false;
     }
