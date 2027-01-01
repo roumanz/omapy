@@ -19,6 +19,7 @@ import { doplnEmbargo } from './embargo.mjs';
 import { rozvrhni, vytvorLesniMapu } from './les.mjs';
 import { naOcad2018 } from './ocad.mjs';
 import { VOLBY_STAHOVACE, sestavBalicek } from './podklady.mjs';
+import { vyberNaRadu } from './poradi.mjs';
 import { pripravParametry } from './vrstevnice.mjs';
 
 const PRESAH = 200; // m kolem embarga na každou stranu
@@ -253,17 +254,8 @@ const cekaji = platna.filter((e) => {
   const [mapa, pokus, otisk] = [mapy[e.id], pokusy[e.id], otiskEmbarga(e)];
   if (mapa?.obdobi === obdobi && mapa.otisk === otisk) return false;
   return !(pokus?.obdobi === obdobi && pokus.otisk === otisk && (pokus.trvale || pokus.pocet >= MAX_POKUSU));
-}).sort((a, b) => a.do.localeCompare(b.do));
-const naRade = [];
-const behy = new Map(); // mapa → kolik běhů příkazu potřebuje
-for (const e of cekaji) {
-  if (!behy.has(klicMapy(e))) {
-    const celkem = [...behy.values()].reduce((a, b) => a + b, 0) + pocetBehu(e);
-    if (behy.size && celkem > MAX_BEHU) continue;
-    behy.set(klicMapy(e), pocetBehu(e));
-  }
-  naRade.push(e);
-}
+});
+const naRade = vyberNaRadu(cekaji, { maMapu: (e) => mapy[e.id], klic: klicMapy, pocetBehu, maxBehu: MAX_BEHU });
 if (cekaji.length > naRade.length) console.error(`Na příští spuštění zbývá ${cekaji.length - naRade.length} map.`);
 if (volby.jen && !naRade.length) throw new Error(`Platné embargo ${volby.jen} v seznamu není.`);
 
