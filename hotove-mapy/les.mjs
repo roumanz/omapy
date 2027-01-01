@@ -31,6 +31,7 @@ const NA_DOTAZ = 1000;
 const LES = 'les'; // do mapy se nekreslí, les je bílý, jen se v něm hledají paseky a mladý porost
 
 const SRAZ = '104';
+const CHATY = ['312', '316']; // chatová kolonie a zahrádkářská osada, mapaři je kreslí jako zakázané
 
 /** Vrstvy ZABAGED podle názvu, čísla se můžou změnit. Symbol je kód ISOM, nebo funkce, která ho určí z atributů. */
 const VRSTVY = {
@@ -39,7 +40,7 @@ const VRSTVY = {
   'Orná půda a ostatní dále nespecifikované plochy': (a) => (a.typ_pudy_k === 'OSN' ? '403' : '412'),
   'Ovocný sad, zahrada': (a) => (a.typ_pudy_k === 'ZA' ? '520' : '413'),
   Vinice: '414',
-  'Areál účelové zástavby': '403', // leží pod ostatními plochami, bez něj by dvory vypadaly jako les
+  'Areál účelové zástavby': (a) => (CHATY.includes(a.typzast_k) ? '520' : '403'), // leží pod ostatními plochami, bez něj by dvory vypadaly jako les
   'Ostatní plocha v sídlech': '520',
   Hřbitov: '520',
   'Lesní půda se stromy': LES,
@@ -358,7 +359,7 @@ export async function vytvorLesniMapu(zadani, { omapa, slozka, zOmapy, spust, pa
   console.error(`Srázy: ${JSON.stringify(overene.souhrn)} ${JSON.stringify(odsunute.souhrn)}, vrstevnice ${JSON.stringify(prerusene.souhrn)}, skály ${JSON.stringify(skaly.souhrn)}, jámy ${rozdelene.jamy.length}, navíc ${JSON.stringify(dalsi.souhrn)}`);
   let porost = true;
   try {
-    const plochyVLese = await porostVLese(o, les, {
+    const plochyVLese = await porostVLese(o, les, prvky.filter((p) => p.kod === '520').map((p) => p.obrysy), {
       nactiTiff,
       stahni: stahniRastr,
     });

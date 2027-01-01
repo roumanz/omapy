@@ -1,13 +1,20 @@
 /**
  * Paseky a mladý porost v lese podle výšky porostu: povrch (DMP z leteckých snímků) minus terén (DMR 5G), obojí ČÚZK.
  * Ze snímků je vidět jen vršek stromů. Vyšší les proto zůstává bílý, i když v něm může být hustý podrost.
+ * Hranice zelené jsou změřené na terénních mapách: les do 10 m s rovným vrškem je v nich zelený asi z 80 %,
+ * vyšší nebo rozvolněný už často ne.
  */
 const SLUZBA = 'https://ags.cuzk.cz/arcgis2/rest/services';
 const KROK = 2; // m
 const RADKU = 500; // na dotaz, služba dovolí 4100 řádků a asi 8 milionů bodů
 const OKNO = 2; // průměr z okna 2 × 2 + 1 bodů, tedy 10 m
 const DO_PASEKY = 1.5; // m
-const DO_MLAZI = 6; // m
+const DO_MLAZI = 8; // m, hustý mladý porost
+const DO_TYCKOVINY = 10; // m, vyšší souvislý porost už bývá průběžný
+const KOLISANI = 3; // m, směrodatná odchylka výšky v okně 14 m; víc mají rozvolněné porosty a okraje vysokého lesa
+const OKNO_KOLISANI = 3; // bodů
+const OKNO_DRUHU = 8; // bodů, mlází od tyčkoviny odliší výška v širším okolí, ať se plochy nedrobí
+const ZAPLNENI = 0.95; // zelená smí mít v čtverci 18 × 18 m pár bodů mimo rozmezí
 const PREDEL = 3.75; // m, okraj mezi pasekou a mlázím
 const POLOMER = 4; // bodů, užší pruhy podél cest a okrajů lesa zmizí
 const DORUST = 3; // bodů, o kolik se plochy vrátí do odstraněných okrajů
@@ -17,7 +24,8 @@ const TOLERANCE = 0.8; // m, zjednodušení obrysu
 
 const PASEKA = 1;
 const MLAZI = 2;
-const SYMBOL = { [PASEKA]: '403', [MLAZI]: '408' };
+const TYCKOVINA = 3;
+const SYMBOL = { [PASEKA]: '403', [MLAZI]: '408', [TYCKOVINA]: '406' };
 
 /** Výšky ze služby ČÚZK v mřížce { minX, maxY, sirka, vyska }. Kde data nejsou, je NaN. */
 async function stahniVysky(sluzba, m, stahni, nactiTiff) {
@@ -87,7 +95,7 @@ export function maskaPloch(plochy, m) {
   return maska;
 }
 
-/** Třída každého bodu: 0 nic, 1 paseka, 2 mlází. Úzké pruhy a okraje jsou pryč. */
+/** Třída každého bodu: 0 nic, 1 paseka, 2 mlází, 3 tyčkovina. Úzké pruhy a okraje jsou pryč. */
 export function rozdelPorost(vyskaPorostu, les, m) {
   const pocet = m.sirka * m.vyska;
   const soucet = soucetOkna((i) => Math.max(0, vyskaPorostu[i] || 0), m, OKNO);
@@ -95,30 +103,67 @@ export function rozdelPorost(vyskaPorostu, les, m) {
   const prumer = new Float32Array(pocet);
   for (let i = 0; i < pocet; i++) prumer[i] = platnych(i) ? soucet(i) / platnych(i) : NaN;
 
+  const metry = (i) => Math.max(0, vyskaPorostu[i] || 0);
+  const soucetVysek = soucetOkna(metry, m, OKNO_KOLISANI);
+  const soucetCtvercu = soucetOkna((i) => metry(i) ** 2, m, OKNO_KOLISANI);
+  const bodu = soucetOkna(() => 1, m, OKNO_KOLISANI);
+  const rovny = (i) => soucetCtvercu(i) / bodu(i) - (soucetVysek(i) / bodu(i)) ** 2 < KOLISANI ** 2;
+
   const tridy = new Uint8Array(pocet);
-  const patri = { [PASEKA]: (h) => h < DO_PASEKY, [MLAZI]: (h) => h >= DO_PASEKY && h < DO_MLAZI };
+  const zelena = (i) => prumer[i] >= DO_PASEKY && prumer[i] < DO_TYCKOVINY;
+  const patri = { [PASEKA]: (i) => prumer[i] < DO_PASEKY, [MLAZI]: (i) => zelena(i) && rovny(i) };
   const plneOkno = (2 * POLOMER + 1) ** 2;
-  for (const trida of [PASEKA, MLAZI]) {
-    const je = (i) => (les[i] && patri[trida](prumer[i]) ? 1 : 0);
+  for (const trida of [MLAZI, PASEKA]) {
+    const je = (i) => (les[i] && patri[trida](i) ? 1 : 0);
     const uvnitr = soucetOkna(je, m, POLOMER);
+    const potreba = trida === PASEKA ? plneOkno : ZAPLNENI * plneOkno;
     const jadro = new Uint8Array(pocet);
-    for (let i = 0; i < pocet; i++) jadro[i] = uvnitr(i) === plneOkno ? 1 : 0;
+    for (let i = 0; i < pocet; i++) jadro[i] = uvnitr(i) >= potreba ? 1 : 0;
     const okoli = soucetOkna((i) => jadro[i], m, POLOMER);
-    for (let i = 0; i < pocet; i++) if (okoli(i)) tridy[i] = trida;
+    for (let i = 0; i < pocet; i++) if (les[i] && okoli(i)) tridy[i] = trida;
   }
   for (let kolo = 0; kolo < DORUST; kolo++) {
     const pred = tridy.slice();
     for (let i = 0; i < pocet; i++) {
-      if (pred[i] || !les[i] || !(prumer[i] < DO_MLAZI)) continue;
-      const trida = prumer[i] < PREDEL ? PASEKA : MLAZI;
+      if (pred[i] || !les[i] || !(prumer[i] < DO_TYCKOVINY)) continue;
       const x = i % m.sirka;
-      if ((x && pred[i - 1] === trida) || (x + 1 < m.sirka && pred[i + 1] === trida)
-        || pred[i - m.sirka] === trida || pred[i + m.sirka] === trida) tridy[i] = trida;
+      const vedle = (trida) => (x && pred[i - 1] === trida) || (x + 1 < m.sirka && pred[i + 1] === trida)
+        || pred[i - m.sirka] === trida || pred[i + m.sirka] === trida;
+      if (prumer[i] < PREDEL && vedle(PASEKA)) tridy[i] = PASEKA;
+      else if (zelena(i) && vedle(MLAZI)) tridy[i] = MLAZI;
     }
   }
-  return tridy;
+  return rozlisZelenou(tridy, prumer, m);
 }
 
+/** Vyšší část zelené označí jako tyčkovinu. Kousky menší než MIN_PLOCHA připojí k druhé zelené, pokud s ní sousedí. */
+function rozlisZelenou(tridy, prumer, m) {
+  const jeZelena = (i) => (tridy[i] === MLAZI ? 1 : 0);
+  const vysky = soucetOkna((i) => (jeZelena(i) ? prumer[i] : 0), m, OKNO_DRUHU);
+  const pocty = soucetOkna(jeZelena, m, OKNO_DRUHU);
+  const vysledek = tridy.slice();
+  for (let i = 0; i < tridy.length; i++) if (jeZelena(i) && vysky(i) >= DO_MLAZI * pocty(i)) vysledek[i] = TYCKOVINA;
+
+  const hotovo = new Uint8Array(tridy.length);
+  for (let start = 0; start < tridy.length; start++) {
+    const trida = vysledek[start];
+    if (trida < MLAZI || hotovo[start]) continue;
+    const druha = trida === MLAZI ? TYCKOVINA : MLAZI;
+    const kus = [start];
+    hotovo[start] = 1;
+    let sousedi = false;
+    for (let n = 0; n < kus.length; n++) {
+      const x = kus[n] % m.sirka;
+      for (const j of [x ? kus[n] - 1 : -1, x + 1 < m.sirka ? kus[n] + 1 : -1, kus[n] - m.sirka, kus[n] + m.sirka]) {
+        if (j < 0 || j >= tridy.length) continue;
+        if (vysledek[j] === druha) sousedi = true;
+        else if (vysledek[j] === trida && !hotovo[j]) { hotovo[j] = 1; kus.push(j); }
+      }
+    }
+    if (sousedi && kus.length * KROK * KROK < MIN_PLOCHA) for (const i of kus) vysledek[i] = druha;
+  }
+  return vysledek;
+}
 export const obsah = (b) => {
   let s = 0;
   for (let i = 0; i < b.length; i += 2) {
@@ -231,7 +276,7 @@ export function zjednodus(b, tolerance) {
 /** Plochy do mapy z tříd bodů. */
 export function plochyPorostu(tridy, m) {
   const prvky = [];
-  for (const trida of [PASEKA, MLAZI]) {
+  for (const trida of [PASEKA, TYCKOVINA, MLAZI]) {
     for (const [vnejsi, ...diry] of obtahni(tridy, trida, m)) {
       const metru = (b) => Math.abs(obsah(b)) * KROK * KROK;
       if (metru(vnejsi) < MIN_PLOCHA) continue;
@@ -247,13 +292,15 @@ export function plochyPorostu(tridy, m) {
 /**
  * @param {object} o území v S-JTSK
  * @param {number[][][]} les plochy lesa ze ZABAGED
+ * @param {number[][][]} mimo plochy, kam se porost nekreslí, například zahrady chat v lese
  * @param {{ stahni: Function, nactiTiff: Function }} p stahni(adresa) vrátí ArrayBuffer
  */
-export async function porostVLese(o, les, { stahni, nactiTiff }) {
+export async function porostVLese(o, les, mimo, { stahni, nactiTiff }) {
   const m = { minX: o.minX, maxY: o.maxY, sirka: Math.floor((o.maxX - o.minX) / KROK), vyska: Math.floor((o.maxY - o.minY) / KROK) };
   const povrch = await stahniVysky('dmp', m, stahni, nactiTiff);
   const teren = await stahniVysky('dmr5g', m, stahni, nactiTiff);
   const maska = maskaPloch(les, m);
+  maskaPloch(mimo, m).forEach((je, i) => { if (je) maska[i] = 0; });
   const vyskaPorostu = povrch.map((h, i) => h - teren[i]);
   const bezDat = vyskaPorostu.reduce((s, h, i) => s + (maska[i] && Number.isNaN(h) ? 1 : 0), 0);
   if (bezDat > 0.05 * maska.reduce((s, h) => s + h, 0)) throw new Error('výška porostu nepokrývá celý les');

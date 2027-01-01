@@ -8,6 +8,7 @@ import { retez, usecky } from './skaly.mjs';
 
 const KROK = 2; // m, mřížka jako ve srazy.mjs
 const PREVYSENI = 1.5; // m, klíč chce aspoň 1 m, nižší tvary se ve výškopisu pletou s rozrytým terénem
+const MIRNA = { prevyseni: 0.7, strmost: 0.05, bod: 1 }; // m, plochá kupka: v terénních mapách bývá jako malá uzavřená vrstevnice, značka jen od 1 m
 const MAX_BUNEK = 150; // 600 m², větší tvar už mají ukázat vrstevnice
 const MAX_DELKA = 36; // m
 const MIN_BUNEK = 4;
@@ -84,7 +85,7 @@ function vrcholy({ z, W, X, Y }, znamenko) {
       if (Number.isNaN(hladina)) break;
     }
     const vyskaTvaru = v(i) - hladina;
-    if (!(vyskaTvaru >= PREVYSENI)) continue;
+    if (!(vyskaTvaru >= (znamenko > 0 ? MIRNA.prevyseni : PREVYSENI))) continue;
     const spodek = v(i) - Math.min(vyskaTvaru, 2) * 0.75;
     const telo = [i]; // jen souvislá plocha kolem vrcholu, ne vyšší svah za sedlem
     const vTele = new Set(telo);
@@ -99,8 +100,10 @@ function vrcholy({ z, W, X, Y }, znamenko) {
     const [del, sir] = [rozsah(uhel), rozsah(uhel + Math.PI / 2)];
     if (del > MAX_DELKA) continue;
     const sklon = telo.reduce((m, j) => Math.max(m, Math.hypot(z[j + 1] - z[j - 1], z[j + W] - z[j - W]) / (2 * KROK)), 0);
-    if (znamenko > 0 && vyskaTvaru / (sir / 2) < STRMOST) continue;
-    nalezy.push({ bunky: telo, hladina: znamenko * (v(i) - Math.min(vyskaTvaru, 2) * 0.75), x: cx, y: cy, vyska: vyskaTvaru, delka: del, sirka: sir, smer: [Math.cos(uhel), Math.sin(uhel)], sklon });
+    const strmost = vyskaTvaru / (sir / 2);
+    if (znamenko > 0 && strmost < MIRNA.strmost) continue;
+    const mirna = znamenko > 0 && (vyskaTvaru < PREVYSENI || strmost < STRMOST);
+    nalezy.push({ mirna, bunky: telo, hladina: znamenko * (v(i) - Math.min(vyskaTvaru, 2) * 0.75), x: cx, y: cy, vyska: vyskaTvaru, delka: del, sirka: sir, smer: [Math.cos(uhel), Math.sin(uhel)], sklon });
   }
   return nalezy;
 }
@@ -170,10 +173,10 @@ function zlaby({ z, W, H, X, Y }) {
  * @param mapa prvky mapy (kódy ISOM), @param srazy srázy a skály, @param vrstevnice co už je nakreslené
  * @param jamy značky jam ze srázů, podruhé se nekreslí
  * @param vyhnout místa, kde je nerovnost umělá (zříceniny)
- * @returns {{ body, krouzky, ryhy, souhrn }} body 109 až 112, uzavřené vrstevnice 101 a rýhy 107
+ * @returns {{ body, krouzky, ryhy, souhrn }} body 109 až 112, uzavřené vrstevnice 101 a 103 a rýhy 107
  */
 export function maleTvary({ mapa, srazy, vrstevnice, jamy = [], vyhnout = [], vyska, o }) {
-  const souhrn = { kupky: 0, podlouhle: 0, kupkyKrouzkem: 0, prohlubne: 0, jamy: 0, prohlubneKrouzkem: 0, ryhy: 0, metruRyh: 0 };
+  const souhrn = { kupky: 0, podlouhle: 0, kupkyKrouzkem: 0, kupkyPomocnou: 0, prohlubne: 0, jamy: 0, prohlubneKrouzkem: 0, ryhy: 0, metruRyh: 0 };
   const [body, krouzky, ryhy] = [[], [], []];
   if (!vyska) return { body, krouzky, ryhy, souhrn };
   const m = mrizka(vyska, o);
@@ -199,13 +202,14 @@ export function maleTvary({ mapa, srazy, vrstevnice, jamy = [], vyhnout = [], vy
     let b = nej.flatMap((p) => [o.minX + (p.x + 0.5) * KROK, o.maxY - (p.y + 0.5) * KROK]);
     for (let k = 0; k < 3; k++) b = b.map((h, i) => (b.at(i - 2) + 2 * h + b[(i + 2) % b.length]) / 4);
     if (Math.max(mezi(b, 0, Math.max) - mezi(b, 0, Math.min), mezi(b, 1, Math.max) - mezi(b, 1, Math.min)) < 0.6 * t.delka) return null; // jen kus tvaru
-    return { typ: 'cara', kod: '101', body: [...b, b[0], b[1]], uzavrena: true };
+    return { typ: 'cara', kod: t.mirna ? '103' : '101', body: [...b, b[0], b[1]], uzavrena: true };
   };
   for (const znamenko of [1, -1]) {
     for (const t of vrcholy(m, znamenko)) {
       if (!pouzitelne(t.x, t.y, znamenko > 0 ? 12 : 15)) continue;
       const velky = t.delka >= KROUZEK[0] && t.sirka >= KROUZEK[1] && krouzek(t);
-      if (velky) { souhrn[znamenko > 0 ? 'kupkyKrouzkem' : 'prohlubneKrouzkem']++; krouzky.push(velky); continue; }
+      if (velky) { souhrn[t.mirna ? 'kupkyPomocnou' : znamenko > 0 ? 'kupkyKrouzkem' : 'prohlubneKrouzkem']++; krouzky.push(velky); continue; }
+      if (t.mirna && t.vyska < MIRNA.bod) continue;
       const podlouhla = t.delka >= PROTAHLA * t.sirka && t.delka >= 10;
       const [druh, kod] = znamenko > 0 ? (podlouhla ? ['podlouhle', '110'] : ['kupky', '109']) : t.sklon >= PRIKRE ? ['jamy', '112'] : ['prohlubne', '111'];
       souhrn[druh]++;
