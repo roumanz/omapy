@@ -1,7 +1,8 @@
 name: Hotové mapy
 
 # Denně zkontroluje platná embarga a vytvoří jen mapy, které chybí nebo jsou z minulého měsíce.
-# GitHub plánovaný běh občas vynechá, proto má víc časů. Jakmile se ten den mapy vytvořily, další časy už nic nedělají.
+# Spouští ho hlavně hosting (web/spust.php), protože GitHub plánované běhy občas vynechá.
+# Časy tady jsou jen záloha. Jakmile se ten den mapy vytvořily, už nic nedělají.
 # Ručně tlačítkem Run workflow, s číslem embarga vytvoří znovu právě tu jednu mapu.
 on:
   schedule:

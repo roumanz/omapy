@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Stav aktualizací: embarga a mapy</title>
+  <link rel="icon" href="favicon.ico" sizes="32x32">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400..800&amp;display=swap">
+  <link rel="stylesheet" href="style.css?v=6">
+  <style>
+    body { height: auto; min-height: 100dvh; }
+    .stav { display: block; flex: none; width: 100%; max-width: 760px; margin: 0 auto; padding: 20px 16px 40px; }
+    .stav h1 { margin: 0 0 4px; font-size: 26px; }
+    .stav h2 { margin: 28px 0 6px; font-size: 18px; }
+    .stav p { margin: 0 0 8px; }
+    .stav ul { list-style: none; margin: 0; padding: 0; }
+    .stav li { display: grid; grid-template-columns: 7.5rem 1fr; gap: 2px 14px; padding: 9px 0; border-top: 1px solid var(--linka); }
+    .stav li small { grid-column: 2; font-size: 13px; color: var(--tlumeny); }
+    .znak { align-self: start; padding: 1px 8px; font-size: 13px; font-weight: 600; text-align: center; background: var(--podklad); }
+    .znak.dobre { background: #d8f0d2; }
+    .znak.pozor { background: var(--vyber); }
+    .znak.spatne { background: #b3261e; color: #fff; }
+    @media (max-width: 480px) { .stav li { grid-template-columns: 1fr; } .stav li small { grid-column: 1; } .znak { justify-self: start; } }
+  </style>
+</head>
+<body>
+  <nav class="o-tools" aria-label="Nástroje">
+    <a class="znacka" href="/">O-Tools</a>
+    <a href="./">Embarga a mapy</a>
+  </nav>
+  <main class="stav">
+    <h1>Stav aktualizací</h1>
+    <p id="celkem" role="status">Načítám…</p>
+    <ul id="kontroly"></ul>
+    <h2>Poslední běhy hotových map</h2>
+    <ul id="behy"></ul>
+    <h2>Co udělal hosting</h2>
+    <ul id="udalosti"></ul>
+  </main>
+  <script>
+    const HODINA = 3600000;
+    const $ = (id) => document.getElementById(id);
+    const kdy = (d) => new Date(d).toLocaleString('cs-CZ', { weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const stari = (d) => Date.now() - new Date(d);
+    const pred = (d) => {
+      const m = Math.max(0, Math.round(stari(d) / 60000));
+      return m < 2 ? 'před chvílí' : m < 90 ? `před ${m} min` : m < 48 * 60 ? `před ${Math.round(m / 60)} h` : `před ${Math.round(m / 1440)} dny`;
+    };
+    const nacti = (adresa) => fetch(adresa, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+
+    function radek(kam, trida, znak, text, podrobnosti, adresa) {
+      const li = document.createElement('li');
+      const s = Object.assign(document.createElement('span'), { className: `znak ${trida}`, textContent: znak });
+      const t = adresa ? Object.assign(document.createElement('a'), { href: adresa, target: '_blank', rel: 'noopener' }) : document.createElement('span');
+      t.textContent = text;
+      li.append(s, t);
+      if (podrobnosti) li.append(Object.assign(document.createElement('small'), { textContent: podrobnosti }));
+      $(kam).append(li);
+    }
+
+    const VYSLEDEK = {
+      success: ['dobre', 'V pořádku'], failure: ['spatne', 'Chyba'], cancelled: ['pozor', 'Zrušeno'], timed_out: ['spatne', 'Nestihlo se'],
+    };
+    const ZPUSOB = { schedule: 'plán GitHubu', workflow_dispatch: 'z hostingu nebo ručně' };
+
+    Promise.all(['data/spousteni.json', 'mapy/prehled.json', 'data/embarga.json'].map(nacti)).then(([spousteni, prehled, embarga]) => {
+      const potize = [];
+      const kontrola = (stav, text, podrobnosti) => {
+        const [trida, znak] = { dobre: ['dobre', 'V pořádku'], pozor: ['pozor', 'Pozor'], spatne: ['spatne', 'Chyba'] }[stav];
+        if (stav !== 'dobre') potize.push(text);
+        radek('kontroly', trida, znak, text, podrobnosti);
+      };
+
+      if (!spousteni) kontrola('spatne', 'Hosting se zatím neozval', 'CRON pro spust.php ještě neproběhl.');
+      else {
+        // CRON chodí každou hodinu, tři hodiny ticha znamenají, že neběží.
+        const ticho = stari(spousteni.kontrola) > 3 * HODINA;
+        kontrola(ticho ? 'spatne' : 'dobre', `Hosting se naposledy ozval ${pred(spousteni.kontrola)}`, `${kdy(spousteni.kontrola)}, má se ozývat každou hodinu.`);
+        kontrola(spousteni.chyba ? 'spatne' : 'dobre', spousteni.chyba ? 'Hosting nemůže spouštět workflow' : 'Spojení s GitHubem funguje', spousteni.zprava);
+        if (spousteni.klicDo) {
+          const dni = Math.floor(-stari(spousteni.klicDo) / (24 * HODINA));
+          kontrola(dni < 0 ? 'spatne' : dni < 21 ? 'pozor' : 'dobre', `Klíč ke GitHubu platí do ${new Date(spousteni.klicDo).toLocaleDateString('cs-CZ')}`, dni < 21 ? 'Vytvoř nový a vlož ho do secretu KLIC_SPOUSTENI.' : '');
+        }
+        const posledni = (spousteni.behy || []).find((b) => b.konec);
+        if (posledni) {
+          const stare = stari(posledni.zacatek) > 30 * HODINA;
+          const dobre = posledni.vysledek === 'success';
+          kontrola(!dobre ? 'spatne' : stare ? 'pozor' : 'dobre', `Poslední dokončený běh hotových map: ${kdy(posledni.zacatek)}`, !dobre ? 'Skončil chybou, podrobnosti jsou v odkazu níž.' : stare ? 'Má běžet aspoň jednou denně.' : '');
+        }
+      }
+      if (prehled?.mapy) {
+        const ceka = prehled.ceka;
+        kontrola('dobre', `Hotových map: ${Object.keys(prehled.mapy).length}${ceka > 0 ? `, na vytvoření nebo předělání čeká ${ceka}` : ''}`,
+          `Přehled map se naposledy změnil ${kdy(prehled.aktualizovano)}.${ceka === undefined ? ' Kolik jich čeká, se ukáže po dalším běhu.' : ''}`);
+      } else kontrola('spatne', 'Přehled hotových map se nepodařilo načíst');
+      if (embarga) {
+        kontrola(stari(embarga.aktualizovano) > 30 * HODINA ? 'spatne' : 'dobre', `Embarga stažená ${pred(embarga.aktualizovano)}`, `${kdy(embarga.aktualizovano)}, z mapového portálu ČSOS.`);
+      } else kontrola('spatne', 'Embarga se nepodařilo načíst');
+
+      $('celkem').textContent = potize.length ? `Něco nefunguje, jak má (${potize.length}).` : 'Všechno běží, jak má.';
+      for (const b of spousteni?.behy || []) {
+        const [trida, znak] = b.konec ? VYSLEDEK[b.vysledek] || ['pozor', b.vysledek] : ['', 'Běží'];
+        const min = b.konec && Math.round((new Date(b.konec) - new Date(b.zacatek)) / 60000);
+        radek('behy', trida, znak, kdy(b.zacatek), `${ZPUSOB[b.zpusob] || b.zpusob}${b.konec ? `, trval ${min < 1 ? 'necelou minutu' : `${min} min`}` : `, stav ke kontrole ${kdy(spousteni.kontrola)}`}`, b.odkaz);
+      }
+      if (!spousteni?.behy?.length) $('behy').append('Zatím nejsou načtené.');
+      for (const u of spousteni?.udalosti || []) radek('udalosti', /^Chyba/.test(u.co) ? 'spatne' : '', /^Chyba/.test(u.co) ? 'Chyba' : 'Spuštěno', kdy(u.kdy), u.co.replace(/^(Chyba: |Spuštěno\. )/, ''));
+      if (!spousteni?.udalosti?.length) $('udalosti').append('Zatím nic.');
+    });
+  </script>
+</body>
+</html>

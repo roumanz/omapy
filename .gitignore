@@ -16,3 +16,6 @@ Thumbs.db
 
 # Klíč k Mapy.com
 web/nastaveni.js
+
+# Klíč pro spouštění workflow z hostingu
+web/nastaveni-spousteni.php

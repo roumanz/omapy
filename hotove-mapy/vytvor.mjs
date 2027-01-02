@@ -256,7 +256,9 @@ const cekaji = platna.filter((e) => {
   return !(pokus?.obdobi === obdobi && pokus.otisk === otisk && (pokus.trvale || pokus.pocet >= MAX_POKUSU));
 });
 const naRade = vyberNaRadu(cekaji, { maMapu: (e) => mapy[e.id], klic: klicMapy, pocetBehu, maxBehu: MAX_BEHU });
-if (cekaji.length > naRade.length) console.error(`Na příští spuštění zbývá ${cekaji.length - naRade.length} map.`);
+// Kolik map zbylo na příště, podle toho web/spust.php pozná, že má workflow pustit znovu. Běh pro jednu mapu o ostatních neví.
+const ceka = volby.jen ? stary.ceka : cekaji.length - naRade.length;
+if (ceka) console.error(`Na příští spuštění zbývá ${ceka} map.`);
 if (volby.jen && !naRade.length) throw new Error(`Platné embargo ${volby.jen} v seznamu není.`);
 
 await mkdir(path.join(slozka.vystup, 'soubory'), { recursive: true });
@@ -303,8 +305,8 @@ for (let pokus = 1; zbyva.length && pokus <= MAX_BALICKU; pokus++) {
   zbyva = znovu;
 }
 
-const zmena = naRade.length > 0 || smazat.length > 0;
-await writeFile(path.join(slozka.vystup, 'prehled.json'), JSON.stringify({ aktualizovano: ted.toISOString(), mapy, pokusy, kVymazani }));
+const zmena = naRade.length > 0 || smazat.length > 0 || ceka !== stary.ceka;
+await writeFile(path.join(slozka.vystup, 'prehled.json'), JSON.stringify({ aktualizovano: ted.toISOString(), ceka, mapy, pokusy, kVymazani }));
 await writeFile(path.join(slozka.vystup, 'smazat.txt'), smazat.map((s) => `${s}\n`).join(''));
 if (process.env.GITHUB_OUTPUT) {
   await appendFile(process.env.GITHUB_OUTPUT, `zmena=${zmena}\nselhalo=${selhani.length}\n`);

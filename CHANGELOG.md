@@ -1,5 +1,9 @@
 # Změny
 
+## 2. 1. 2027
+- Hotové mapy spouští hosting každou hodinu podle potřeby, protože GitHub plánované běhy vynechává.
+- Stránka Stav aktualizací ukazuje, kdy se ozval hosting, jak dopadly poslední běhy a kolik map čeká.
+
 ## 1. 1. 2027
 - Lesní hotové mapy mají srázy, skály, stromořadí, prameny, studny, věže a další drobné objekty.
 - Lesní hotové mapy hlídají nejmenší mezery mezi značkami podle ISOM 2017-2. Vrstevnice, srázy a potoky ustupují cestám.

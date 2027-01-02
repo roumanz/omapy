@@ -21,19 +21,30 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Kontrola PHP
-        run: php -l web/aktualizace.php
+        run: |
+          php -l web/aktualizace.php
+          php -l web/spust.php
+          php dev/test-spust.php
 
       - name: Příprava souborů
         env:
           MAPY_COM_KLIC: ${{ secrets.MAPY_COM_KLIC }}
+          KLIC_SPOUSTENI: ${{ secrets.KLIC_SPOUSTENI }}
         run: |
           # Číslo verze v adresách donutí prohlížeče načíst nové soubory.
-          sed -i -E "s/\?v=[0-9]+/?v=${GITHUB_SHA::8}/" web/index.html
+          sed -i -E "s/\?v=[0-9]+/?v=${GITHUB_SHA::8}/" web/index.html web/stav.html
           if [[ -n "$MAPY_COM_KLIC" && ! "$MAPY_COM_KLIC" =~ ^[A-Za-z0-9_-]+$ ]]; then
             echo "::error::MAPY_COM_KLIC obsahuje nečekané znaky, zkontroluj, jestli je vložený celý a bez mezer."
             exit 1
           fi
           printf "window.MAPY_COM_KLIC = '%s';\n" "$MAPY_COM_KLIC" > web/nastaveni.js
+          if [[ -n "$KLIC_SPOUSTENI" && ! "$KLIC_SPOUSTENI" =~ ^[A-Za-z0-9_]+$ ]]; then
+            echo "::error::KLIC_SPOUSTENI obsahuje nečekané znaky, zkontroluj, jestli je vložený celý a bez mezer."
+            exit 1
+          fi
+          # PHP soubor klíč nevypíše, ani když ho někdo otevře v prohlížeči.
+          printf "<?php\nreturn ['repozitar' => '%s', 'klic' => '%s'];\n" "$GITHUB_REPOSITORY" "$KLIC_SPOUSTENI" > web/nastaveni-spousteni.php
+          php -l web/nastaveni-spousteni.php
 
       - name: Nahrání přes šifrované FTP
         env:
@@ -50,7 +61,8 @@ jobs:
           uvozovky() { local s=${1//\\/\\\\}; printf '%s' "${s//\"/\\\"}"; }
           # index.html jde poslední, aby neodkazoval na soubory, které na hostingu ještě nejsou.
           for soubor in maplibre-gl-4.7.1.js maplibre-gl-4.7.1.css maplibre-gl-LICENSE.txt \
-                        favicon.ico favicon.svg apple-touch-icon.png app.js style.css nastaveni.js aktualizace.php index.html; do
+                        favicon.ico favicon.svg apple-touch-icon.png app.js style.css nastaveni.js aktualizace.php \
+                        nastaveni-spousteni.php spust.php stav.html index.html; do
             # Přihlášení jde přes standardní vstup, aby nebylo vidět v seznamu procesů.
             printf 'user = "%s:%s"\n' "$(uvozovky "$FTP_LOGIN")" "$(uvozovky "$FTP_HESLO")" |
               curl --config - --silent --show-error --ssl-reqd --connect-timeout 20 --max-time 60 \

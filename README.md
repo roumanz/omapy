@@ -57,10 +57,21 @@ Workflow `.github/workflows/nasazeni.yml` po každé změně složky `web` ve v�
 - `FTP_SERVER`: adresa FTP serveru bez `ftp://`
 - `FTP_LOGIN` a `FTP_HESLO`: ideálně samostatný účet, který vidí jen do složky s webem
 - `MAPY_COM_KLIC`: klíč k Mapy.com, nepovinný
+- `KLIC_SPOUSTENI`: klíč ke GitHubu pro spouštění hotových map z hostingu, nepovinný
 
 ### Hotové mapy (nepovinné)
 
-Workflow `.github/workflows/hotove-mapy.yml` jednou denně zkontroluje platná embarga a pomocí [příkazu omapa](https://omapa.cz/prikaz/NAVOD.md) vytvoří mapy, které chybí, jsou z minulého měsíce nebo se jim změnilo embargo. Do mapy zakreslí obrys embarga a na hosting do složky `mapy` nahraje `.omap`, `.ocd`, náhled a přehled `prehled.json`. Používá stejné FTP secrets jako nasazení. GitHub plánované běhy občas vynechá, proto má workflow čtyři časy denně a po prvním úspěšném už ten den nic nedělá.
+Workflow `.github/workflows/hotove-mapy.yml` jednou denně zkontroluje platná embarga a pomocí [příkazu omapa](https://omapa.cz/prikaz/NAVOD.md) vytvoří mapy, které chybí, jsou z minulého měsíce nebo se jim změnilo embargo. Do mapy zakreslí obrys embarga a na hosting do složky `mapy` nahraje `.omap`, `.ocd`, náhled a přehled `prehled.json`. Používá stejné FTP secrets jako nasazení. GitHub plánované běhy občas vynechá, proto workflow spouští hlavně hosting. Čtyři časy ve workflow jsou jen záloha a po prvním úspěšném běhu už ten den nic nedělají.
+
+#### Spouštění z hostingu
+
+`web/spust.php` volá CRON jednou za hodinu. Workflow spustí, když ten den ještě neběželo, když zbývají mapy na příště nebo 6 hodin po nepovedeném běhu, nejvýš čtyřikrát za 24 hodin. Výsledek ukazuje stránka `stav.html`. Zkouška rozhodování: `php dev/test-spust.php`.
+
+1. Na GitHubu vytvoř [fine-grained token](https://github.com/settings/personal-access-tokens/new) jen pro tenhle repozitář s oprávněním Actions: Read and write.
+2. Vlož ho do secretu `KLIC_SPOUSTENI` a spusť workflow Nasazení na hosting, které ho uloží do `nastaveni-spousteni.php`.
+3. Nastav CRON na `https://tvoje-adresa/spust.php` jednou za hodinu.
+
+#### Jak mapy vznikají
 
 - Sprintové mapy dělá Sprintovka. Lesní mapy skládá `hotove-mapy/les.mjs`: vrstevnice bere ze Stahovače podkladů, cesty, vodu, porost a budovy ze ZABAGED a převádí je na symboly ISOM. Ploty neobsahují.
 - Srázy jsou ze ZABAGED a podle DMR 5G se otočí po svahu (`srazy.mjs`). U skal dává ZABAGED jen obrys, hrany v něm hledá `skaly.mjs` podle sklonu nad 40°. Stromořadí, prameny, věže a další drobné objekty přidává `doplnky.mjs`. Když výškopis nebo tyto vrstvy neodpoví, mapa vznikne bez skal a srázy se neotočí.
