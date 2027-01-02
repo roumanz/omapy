@@ -15,7 +15,7 @@ const SLOZKA_DAT = __DIR__ . '/data';
 const SOUBOR_STAVU = SLOZKA_DAT . '/spousteni.json';
 const WORKFLOW = 'hotove-mapy.yml';
 const ROZESTUP_DOTAZU = 300; // s; brání tomu, aby cizí návštěvy skriptu zatěžovaly GitHub
-const NEJVYS_ZA_DEN = 4; // běhů za 24 hodin, i těch ručních
+const NEJVYS_ZA_DEN = 4; // běhů za 24 hodin, i těch ručních; první běh dne proběhne vždycky
 const PRAZDNY_BEH = 60; // s; kratší běh jen zjistil, že dnešní mapy už jsou, a do limitu se nepočítá
 const PO_CHYBE = 6 * 3600; // s
 const NABEH = 900; // s; tak dlouho se čeká, než se spuštěný běh objeví v seznamu
@@ -37,12 +37,12 @@ function rozhodni(array $behy, int $ceka, int $spusteno, int $ted): array
     if ($spusteno > ($posledni['zacatek'] ?? 0) + 60 && $ted - $spusteno < NABEH) {
         return [false, 'Workflow je spuštěné, čeká se, až se objeví v seznamu.'];
     }
+    if ($posledni === null || gmdate('Y-m-d', $posledni['zacatek']) !== gmdate('Y-m-d', $ted)) {
+        return [true, 'Dnes ještě neběželo.'];
+    }
     $zaDen = count(array_filter($behy, static fn(array $b): bool => $ted - $b['zacatek'] < 86400 && $b['trvani'] >= PRAZDNY_BEH));
     if ($zaDen >= NEJVYS_ZA_DEN) {
         return [false, "Za posledních 24 hodin už proběhlo běhů: $zaDen, další počká."];
-    }
-    if ($posledni === null || gmdate('Y-m-d', $posledni['zacatek']) !== gmdate('Y-m-d', $ted)) {
-        return [true, 'Dnes ještě neběželo.'];
     }
     if ($posledni['vysledek'] !== 'success') {
         return $ted - $posledni['zacatek'] >= PO_CHYBE

@@ -65,7 +65,7 @@ Workflow `.github/workflows/hotove-mapy.yml` jednou denně zkontroluje platná e
 
 #### Spouštění z hostingu
 
-`web/spust.php` volá CRON jednou za hodinu. Workflow spustí, když ten den ještě neběželo, když zbývají mapy na příště nebo 6 hodin po nepovedeném běhu, nejvýš čtyřikrát za 24 hodin. Výsledek ukazuje stránka `stav.html`. Zkouška rozhodování: `php dev/test-spust.php`.
+`web/spust.php` volá CRON jednou za hodinu. Workflow spustí, když ten den ještě neběželo, když zbývají mapy na příště nebo 6 hodin po nepovedeném běhu, nejvýš čtyřikrát za 24 hodin (první běh dne proběhne vždycky). Výsledek ukazuje stránka `stav.html`. Zkouška rozhodování: `php dev/test-spust.php`.
 
 1. Na GitHubu vytvoř [fine-grained token](https://github.com/settings/personal-access-tokens/new) jen pro tenhle repozitář s oprávněním Actions: Read and write.
 2. Vlož ho do secretu `KLIC_SPOUSTENI` a spusť workflow Nasazení na hosting, které ho uloží do `nastaveni-spousteni.php`.

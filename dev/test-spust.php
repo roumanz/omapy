@@ -19,6 +19,7 @@ $pripady = [
     'chyba před 2 h' => [[$beh(2, 'failure')], 29, 0, false],
     'chyba před 7 h' => [[$beh(7, 'failure')], 0, 0, true],
     'čtyři běhy za den stačí' => [[$beh(2), $beh(4), $beh(6), $beh(8)], 29, 0, false],
+    'včera moc běhů, dnes ještě ne' => [[$beh(11), $beh(12), $beh(13), $beh(14), $beh(15)], 0, 0, true],
     'krátké záložní běhy se nepočítají' => [[$beh(2), $beh(4), $beh(6, 'success', 'completed', 11), $beh(8)], 29, 0, true],
     'pátý je starší než den' => [[$beh(2), $beh(4), $beh(6), $beh(25)], 29, 0, true],
 ];
