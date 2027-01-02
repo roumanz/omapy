@@ -65,7 +65,7 @@ Workflow `.github/workflows/hotove-mapy.yml` zkontroluje platná embarga a pomoc
 
 #### Spouštění z hostingu
 
-`web/spust.php` volá CRON jednou za hodinu. Workflow spustí, když ten den ještě neběželo, když zbývají mapy na příště nebo 6 hodin po nepovedeném běhu, nejvýš čtyřikrát za 24 hodin (první běh dne proběhne vždycky). Výsledek ukazuje stránka `stav.html`. Zkouška rozhodování: `php dev/test-spust.php`.
+`web/spust.php` volá CRON jednou za hodinu. Workflow spustí, když ten den ještě neběželo, když zbývají mapy na příště nebo 6 hodin po nepovedeném běhu, nejvýš osmkrát za 24 hodin (první běh dne proběhne vždycky). Výsledek ukazuje stránka `stav.html`. Zkouška rozhodování: `php dev/test-spust.php`.
 
 1. Na GitHubu vytvoř [fine-grained token](https://github.com/settings/personal-access-tokens/new) jen pro tenhle repozitář s oprávněním Actions: Read and write.
 2. Vlož ho do secretu `KLIC_SPOUSTENI` a spusť workflow Nasazení na hosting, které ho uloží do `nastaveni-spousteni.php`.
@@ -74,7 +74,7 @@ Workflow `.github/workflows/hotove-mapy.yml` zkontroluje platná embarga a pomoc
 #### Jak mapy vznikají
 
 - Sprintové mapy dělá Sprintovka. Lesní mapy skládá `hotove-mapy/les.mjs`: vrstevnice bere ze Stahovače podkladů, cesty, vodu, porost a budovy ze ZABAGED a převádí je na symboly ISOM. Ploty neobsahují.
-- Sprintovou mapu po Sprintovce upraví `sprint.mjs` podle pravidel čitelnosti ISSprOM 2019-2: smaže smyčky vrstevnic ve vodě, malé plošky přidá k okolí, vypustí obrubníky splývající s plotem nebo domem a osamocené kousky cest, doplní chybějící okraj zákazu vstupu a stromy nakreslené přes plot odsune nejvýš o 1 mm (4 m). Ploty, zdi, domy, vodu a zakázané plochy neubírá ani neposouvá; jediná změna je, že osamocený plot pod 3 mm dostane značku zdi. Když se úprava nepovede, zveřejní se mapa tak, jak přišla ze Sprintovky. Náhled na webu je z mapy před úpravou. Test: `node hotove-mapy/testy/sprint.mjs <složka omapa>`.
+- Sprintovou mapu po Sprintovce upraví `sprint.mjs` podle pravidel čitelnosti ISSprOM 2019-2: smaže smyčky vrstevnic ve vodě, malé plošky přidá k okolí, vypustí obrubníky splývající s plotem nebo domem a osamocené kousky cest, doplní chybějící okraj zákazu vstupu a stromy nakreslené přes plot odsune nejvýš o 1 mm (4 m). Ploty, zdi, domy, vodu a zakázané plochy neubírá ani neposouvá; jediná změna je, že osamocený plot pod 3 mm dostane značku zdi. Když se úprava nepovede, zveřejní se mapa tak, jak přišla ze Sprintovky. Náhled na webu překreslí podle upravené mapy `obrazek.mjs`. Test: `node hotove-mapy/testy/sprint.mjs <složka omapa>`.
 - Srázy jsou ze ZABAGED a podle DMR 5G se otočí po svahu (`srazy.mjs`). U skal dává ZABAGED jen obrys, hrany v něm hledá `skaly.mjs` podle sklonu nad 40°. Stromořadí, prameny, věže a další drobné objekty přidává `doplnky.mjs`. Když výškopis nebo tyto vrstvy neodpoví, mapa vznikne bez skal a srázy se neotočí.
 - Mezery mezi značkami hlídá `rozestupy.mjs` podle ISOM 2017-2 (2.11.3): cesty zůstávají na místě, voda, srázy a vrstevnice od nich ustoupí nejvýš o 9 m. Skály leží na vrstevnicích, u srázů se vrstevnice přeruší. Spádovky v prohlubních, mezery mezi budovami, nejkratší osamocené cesty a vedení podél cest řeší `klic.mjs`.
 - Kupky, prohlubně a rýhy hledá v DMR 5G `tvary.mjs`. Kupka má aspoň 1,5 m, plochá od 0,7 m se kreslí pomocnou vrstevnicí (103). Prohlubeň má aspoň 1,5 m, rýha 1 m hluboká a 40 m dlouhá, mimo zástavbu, cesty a vodu.

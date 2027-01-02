@@ -17,6 +17,7 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { doplnEmbargo } from './embargo.mjs';
 import { rozvrhni, vytvorLesniMapu } from './les.mjs';
+import { prekresli } from './obrazek.mjs';
 import { naOcad2018 } from './ocad.mjs';
 import { pripravPlochy } from './omap.mjs';
 import { VOLBY_STAHOVACE, sestavBalicek } from './podklady.mjs';
@@ -49,6 +50,7 @@ const { nactiKnihovny } = await zOmapy('prikaz/prostredi.mjs');
 nactiKnihovny();
 const { omapNaOcd } = await zOmapy('js/ocd/prevod.js');
 const { default: Clipper } = await zOmapy('lib/esm/clipper.js');
+const kresleni = { ...await zOmapy('js/omap/kresba.js'), ...await zOmapy('js/oblast/prevod.js') };
 const { proj4, JSZip } = globalThis;
 
 const ted = new Date();
@@ -129,9 +131,16 @@ async function chybySite(zaznamSite) {
   return [...pocty].map(([chyba, pocet]) => `${chyba} ${pocet}×`).join(', ');
 }
 
-/** Zmenšený obrázek mapy s obrysem embarga. */
-async function nahled(obrazek, obrys) {
-  const plny = await createImageBitmap(new Blob([await readFile(obrazek.soubor)]));
+/** Zmenšený obrázek mapy s obrysem embarga. Mapu upravenou po Sprintovce (upravena) do něj překreslí, když to nejde, nechá původní. */
+async function nahled(obrazek, obrys, upravena) {
+  let plny = await createImageBitmap(new Blob([await readFile(obrazek.soubor)]));
+  if (upravena) {
+    try {
+      plny = prekresli(plny, obrazek, upravena, kresleni);
+    } catch (chyba) {
+      console.error(`::warning::Náhled je z mapy před úpravou čitelnosti (${chyba.message.replace(/\s+/g, ' ')})`);
+    }
+  }
   const m = SIRKA_NAHLEDU / plny.width;
   const platno = new OffscreenCanvas(SIRKA_NAHLEDU, Math.round(plny.height * m));
   const c = platno.getContext('2d');
@@ -209,7 +218,7 @@ async function dokonci(embargo, vysledek) {
   const { omap: kresba, citelnost } = embargo.druh === 'sprint' ? citelnejsi(puvodni, embargo) : { omap: puvodni };
   const omap = Buffer.from(doplnEmbargo(kresba, embargo, proj4));
   const ocd = naOcad2018(await omapNaOcd(omap.toString(), { varovani: (v) => console.error(`${embargo.id}: ${v}`) }));
-  const obsah = { omap, ocd, jpg: await nahled(vysledek.obrazky[0], embargo.obrys) };
+  const obsah = { omap, ocd, jpg: await nahled(vysledek.obrazky[0], embargo.obrys, citelnost && kresba) };
   const soubory = {};
   const velikosti = {};
   for (const [pripona, data] of Object.entries(obsah)) {
