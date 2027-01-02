@@ -61,7 +61,7 @@ Workflow `.github/workflows/nasazeni.yml` po každé změně složky `web` ve v�
 
 ### Hotové mapy (nepovinné)
 
-Workflow `.github/workflows/hotove-mapy.yml` jednou denně zkontroluje platná embarga a pomocí [příkazu omapa](https://omapa.cz/prikaz/NAVOD.md) vytvoří mapy, které chybí, jsou z minulého měsíce nebo se jim změnilo embargo. Do mapy zakreslí obrys embarga a na hosting do složky `mapy` nahraje `.omap`, `.ocd`, náhled a přehled `prehled.json`. Používá stejné FTP secrets jako nasazení. GitHub plánované běhy občas vynechá, proto workflow spouští hlavně hosting. Čtyři časy ve workflow jsou jen záloha a po prvním úspěšném běhu už ten den nic nedělají.
+Workflow `.github/workflows/hotove-mapy.yml` zkontroluje platná embarga a pomocí [příkazu omapa](https://omapa.cz/prikaz/NAVOD.md) vytvoří mapy, které chybí, jsou z minulého měsíce nebo se jim změnilo embargo. Do mapy zakreslí obrys embarga a na hosting do složky `mapy` nahraje `.omap`, `.ocd`, náhled a přehled `prehled.json`. Používá stejné FTP secrets jako nasazení. Workflow spouští hosting, vlastní plán nemá, protože GitHub plánované běhy občas vynechá. Ve frontě může čekat jen jeden běh, další spuštění ho zruší.
 
 #### Spouštění z hostingu
 
@@ -92,7 +92,6 @@ Workflow `.github/workflows/hotove-mapy.yml` jednou denně zkontroluje platná e
 - Jednu mapu jde vytvořit znovu ručně: Actions → Hotové mapy → Run workflow a číslo embarga.
 - Když si pořadatel mapu nepřeje, přidej číslo embarga do `hotove-mapy/vynechane.json` a spusť workflow. Mapa z webu zmizí a nová nevznikne.
 - Příkaz z omapa.cz běží v samostatném kroku, který nemá přístup k heslům.
-- GitHub plánované spouštění vypne, když se v repozitáři 60 dní nic nezmění. Znovu se zapíná na kartě Actions.
 
 Mapy vznikají se souhlasem autora omapa.cz. Pro vlastní kopii se s ním domluv.
 

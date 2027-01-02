@@ -1,7 +1,7 @@
 # Změny
 
 ## 2. 1. 2027
-- Hotové mapy spouští hosting každou hodinu podle potřeby, protože GitHub plánované běhy vynechává.
+- Hotové mapy spouští hosting každou hodinu podle potřeby, protože GitHub plánované běhy vynechává. Plán na GitHubu je zrušený.
 - Stránka Stav aktualizací ukazuje, kdy se ozval hosting, jak dopadly poslední běhy a kolik map čeká.
 - Závod, který má v ORISu disciplínu sprint, dostane sprintovou mapu i ve větším prostoru.
 
