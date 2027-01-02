@@ -1,5 +1,5 @@
 /**
- * Které mapy se vytvoří v tomhle spuštění: nejdřív embarga, která mapu ještě nemají, pak obnova hotových, obojí od nejbližšího závodu.
+ * Které mapy se vytvoří v tomhle spuštění: nejdřív embarga, která správnou mapu ještě nemají, pak obnova hotových, obojí od nejbližšího závodu.
  * Mapa, která by překročila limit běhů, počká na příště. Embarga se stejnou mapou (klic) ji sdílejí a limit zatíží jen jednou.
  */
 export function vyberNaRadu(cekaji, { maMapu, klic, pocetBehu, maxBehu }) {

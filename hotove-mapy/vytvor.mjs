@@ -255,7 +255,9 @@ const cekaji = platna.filter((e) => {
   if (mapa?.obdobi === obdobi && mapa.otisk === otisk) return false;
   return !(pokus?.obdobi === obdobi && pokus.otisk === otisk && (pokus.trvale || pokus.pocet >= MAX_POKUSU));
 });
-const naRade = vyberNaRadu(cekaji, { maMapu: (e) => mapy[e.id], klic: klicMapy, pocetBehu, maxBehu: MAX_BEHU });
+// Lesní mapa u sprintu (a naopak) je k ničemu, předělá se stejně přednostně, jako by chyběla.
+const maMapu = (e) => mapy[e.id] && (mapy[e.id].druh || 'sprint') === e.druh;
+const naRade = vyberNaRadu(cekaji, { maMapu, klic: klicMapy, pocetBehu, maxBehu: MAX_BEHU });
 // Kolik map zbylo na příště, podle toho web/spust.php pozná, že má workflow pustit znovu. Běh pro jednu mapu o ostatních neví.
 const ceka = volby.jen ? stary.ceka : cekaji.length - naRade.length;
 if (ceka) console.error(`Na příští spuštění zbývá ${ceka} map.`);

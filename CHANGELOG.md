@@ -3,6 +3,7 @@
 ## 2. 1. 2027
 - Hotové mapy spouští hosting každou hodinu podle potřeby, protože GitHub plánované běhy vynechává.
 - Stránka Stav aktualizací ukazuje, kdy se ozval hosting, jak dopadly poslední běhy a kolik map čeká.
+- Závod, který má v ORISu disciplínu sprint, dostane sprintovou mapu i ve větším prostoru.
 
 ## 1. 1. 2027
 - Lesní hotové mapy mají srázy, skály, stromořadí, prameny, studny, věže a další drobné objekty.
