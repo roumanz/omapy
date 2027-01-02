@@ -18,8 +18,10 @@ import { parseArgs } from 'node:util';
 import { doplnEmbargo } from './embargo.mjs';
 import { rozvrhni, vytvorLesniMapu } from './les.mjs';
 import { naOcad2018 } from './ocad.mjs';
+import { pripravPlochy } from './omap.mjs';
 import { VOLBY_STAHOVACE, sestavBalicek } from './podklady.mjs';
 import { vyberNaRadu } from './poradi.mjs';
+import { upravCitelnost } from './sprint.mjs';
 import { pripravParametry } from './vrstevnice.mjs';
 
 const PRESAH = 200; // m kolem embarga na každou stranu
@@ -46,6 +48,7 @@ const zOmapy = (cesta) => import(pathToFileURL(path.join(slozka.omapa, cesta)).h
 const { nactiKnihovny } = await zOmapy('prikaz/prostredi.mjs');
 nactiKnihovny();
 const { omapNaOcd } = await zOmapy('js/ocd/prevod.js');
+const { default: Clipper } = await zOmapy('lib/esm/clipper.js');
 const { proj4, JSZip } = globalThis;
 
 const ted = new Date();
@@ -56,8 +59,9 @@ const znacka = ted.toISOString().slice(0, 16).replace(/\D/g, '');
 const json = async (cesta) => JSON.parse(await readFile(cesta, 'utf8'));
 const jeSprint = (e) => e.sport === 'sprint' || /sprint/i.test(e.nazev); // stejně to poznává web/app.js
 const VERZE_LESA = 6; // zvýšit, když se změní obsah lesních map, vytvoří se pak znovu
+const VERZE_SPRINTU = 1; // totéž pro sprintové mapy
 const otiskEmbarga = (e) => createHash('sha256')
-  .update(JSON.stringify([e.nazev, e.klub, e.do, e.obrys, e.interval, ...(e.druh === 'les' ? [e.meritko, VERZE_LESA] : [])])).digest('hex').slice(0, 12);
+  .update(JSON.stringify([e.nazev, e.klub, e.do, e.obrys, e.interval, ...(e.druh === 'les' ? [e.meritko, VERZE_LESA] : [`sprint ${VERZE_SPRINTU}`])])).digest('hex').slice(0, 12);
 // Dvoudenní závody mívají stejný prostor, mapa se pro ně počítá jen jednou.
 const klicMapy = (e) => JSON.stringify([e.druh, e.interval, e.meritko, e.druh === 'les' ? e.obrys : e.id]);
 
@@ -187,10 +191,23 @@ async function pridejBalicek(embargo, zaznam, pokus) {
   }
 }
 
+/** Sprintová mapa upravená podle pravidel čitelnosti. Když se úprava nepovede, zůstane, jak přišla ze Sprintovky. */
+function citelnejsi(omap, embargo) {
+  try {
+    const { omap: upravena, zprava } = upravCitelnost(omap, pripravPlochy(Clipper));
+    console.error(`${embargo.id}: čitelnost ${JSON.stringify(zprava)}`);
+    return { omap: upravena, citelnost: VERZE_SPRINTU };
+  } catch (chyba) {
+    console.error(`::warning::${embargo.id}: mapa zůstala bez úprav čitelnosti (${chyba.message.replace(/\s+/g, ' ')})`);
+    return { omap };
+  }
+}
+
 /** Doplní embargo a uloží .omap, .ocd a náhled. Vrátí záznam do přehledu. */
 async function dokonci(embargo, vysledek) {
   const puvodni = await readFile(vysledek.soubory.find((s) => s.endsWith('.omap')), 'utf8');
-  const omap = Buffer.from(doplnEmbargo(puvodni, embargo, proj4));
+  const { omap: kresba, citelnost } = embargo.druh === 'sprint' ? citelnejsi(puvodni, embargo) : { omap: puvodni };
+  const omap = Buffer.from(doplnEmbargo(kresba, embargo, proj4));
   const ocd = naOcad2018(await omapNaOcd(omap.toString(), { varovani: (v) => console.error(`${embargo.id}: ${v}`) }));
   const obsah = { omap, ocd, jpg: await nahled(vysledek.obrazky[0], embargo.obrys) };
   const soubory = {};
@@ -204,7 +221,7 @@ async function dokonci(embargo, vysledek) {
   return {
     vytvoreno: dnes, obdobi, otisk: otiskEmbarga(embargo), soubory, velikosti,
     druh: embargo.druh, interval: embargo.interval, intervalZdroj: embargo.intervalZdroj, meritko: embargo.meritko,
-    dtm: datumDtm[0] || null, podilDtm: vysledek.podilKompletniDtm ?? 0, ...(embargo.druh === 'les' && { porost: vysledek.porost, verze: VERZE_LESA }),
+    dtm: datumDtm[0] || null, podilDtm: vysledek.podilKompletniDtm ?? 0, ...(embargo.druh === 'les' && { porost: vysledek.porost, verze: VERZE_LESA }), ...(citelnost && { citelnost }),
   };
 }
 
